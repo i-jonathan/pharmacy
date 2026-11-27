@@ -1,6 +1,8 @@
 package config
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -25,5 +27,131 @@ func TestSessionExpiryIsTheNext3AM(t *testing.T) {
 		if got := SessionExpiry(c.now); !got.Equal(c.want) {
 			t.Errorf("SessionExpiry(%v) = %v, want %v", c.now, got, c.want)
 		}
+	}
+}
+
+func TestCookieMaxAgeRoundsUpAndIsNeverZero(t *testing.T) {
+	now := time.Date(2026, 11, 26, 2, 59, 59, 600_000_000, time.UTC)
+	cases := []struct {
+		expiry time.Time
+		want   int
+	}{
+		{now.Add(400 * time.Millisecond), 1},
+		{now.Add(10 * time.Second), 10},
+		{now.Add(10*time.Second + time.Millisecond), 11},
+		{now, 1},
+	}
+	for _, c := range cases {
+		if got := cookieMaxAge(now, c.expiry); got != c.want {
+			t.Errorf("cookieMaxAge(%v left) = %d, want %d", c.expiry.Sub(now), got, c.want)
+		}
+	}
+}
+
+func TestRequestIsHTTPS(t *testing.T) {
+	plain := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)
+	if RequestIsHTTPS(plain) {
+		t.Error("a plain HTTP request is not HTTPS")
+	}
+	tls := httptest.NewRequest(http.MethodGet, "https://shop.test/", nil)
+	if !RequestIsHTTPS(tls) {
+		t.Error("a TLS request is HTTPS")
+	}
+	for proto, want := range map[string]bool{"https": true, "HTTPS": true, "http": false} {
+		r := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)
+		r.Header.Set("X-Forwarded-Proto", proto)
+		if got := RequestIsHTTPS(r); got != want {
+			t.Errorf("X-Forwarded-Proto %q: RequestIsHTTPS = %v, want %v", proto, got, want)
+		}
+	}
+}
+
+// savedCookie signs in on r and returns the session cookie the response sets.
+func savedCookie(t *testing.T, r *http.Request) *http.Cookie {
+	t.Helper()
+	session := LoadSession(r)
+	StartSession(session)
+	session.Values["user"] = 7
+	rec := httptest.NewRecorder()
+	if err := session.Save(r, rec); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == SessionName {
+			return c
+		}
+	}
+	t.Fatal("no session cookie was set")
+	return nil
+}
+
+func TestSessionCookieAttributes(t *testing.T) {
+	plain := savedCookie(t, httptest.NewRequest(http.MethodGet, "http://shop.test/", nil))
+	if plain.Secure {
+		t.Error("a cookie set over plain HTTP must not be Secure, or the shop LAN can't sign in")
+	}
+	if plain.SameSite != http.SameSiteLaxMode || !plain.HttpOnly || plain.Path != "/" {
+		t.Errorf("want SameSite=Lax, HttpOnly, Path=/; got %v %v %q",
+			plain.SameSite, plain.HttpOnly, plain.Path)
+	}
+	if plain.MaxAge < 1 {
+		t.Errorf("MaxAge must be at least 1, got %d", plain.MaxAge)
+	}
+
+	proxied := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)
+	proxied.Header.Set("X-Forwarded-Proto", "https")
+	if !savedCookie(t, proxied).Secure {
+		t.Error("a cookie set behind an HTTPS proxy must be Secure")
+	}
+	if !savedCookie(t, httptest.NewRequest(http.MethodGet, "https://shop.test/", nil)).Secure {
+		t.Error("a cookie set over TLS must be Secure")
+	}
+}
+
+// withNow fixes the session clock for one test.
+func withNow(t *testing.T, at time.Time) {
+	t.Helper()
+	old := sessionNow
+	sessionNow = func() time.Time { return at }
+	t.Cleanup(func() { sessionNow = old })
+}
+
+func requestWith(c *http.Cookie) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, "http://shop.test/app/", nil)
+	r.AddCookie(c)
+	return r
+}
+
+func TestSessionEndsAtTheNext3AMOnTheServer(t *testing.T) {
+	signIn := time.Date(2026, 11, 26, 10, 0, 0, 0, time.Local)
+	withNow(t, signIn)
+	cookie := savedCookie(t, httptest.NewRequest(http.MethodGet, "http://shop.test/", nil))
+
+	// 02:00 the next night: 16 h after sign-in, still before 03:00, so still signed in.
+	withNow(t, time.Date(2026, 11, 27, 2, 0, 0, 0, time.Local))
+	if got := LoadSession(requestWith(cookie)).Values["user"]; got != 7 {
+		t.Fatalf("a session before its 03:00 must still load, got user %v", got)
+	}
+
+	// 03:00: the browser should have dropped it, and a copy of it no longer works.
+	withNow(t, time.Date(2026, 11, 27, 3, 0, 0, 0, time.Local))
+	s := LoadSession(requestWith(cookie))
+	if len(s.Values) != 0 || !s.IsNew {
+		t.Fatalf("a session at or after its 03:00 must load empty, got %v", s.Values)
+	}
+}
+
+func TestSessionWithoutStoredExpiryHasEnded(t *testing.T) {
+	// A cookie saved before the expiry was stored (before T-024): signed, but no expires_at.
+	r := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)
+	old := LoadSession(r)
+	old.Values["user"] = 7
+	rec := httptest.NewRecorder()
+	if err := old.Save(r, rec); err != nil {
+		t.Fatal(err)
+	}
+	s := LoadSession(requestWith(rec.Result().Cookies()[0]))
+	if len(s.Values) != 0 {
+		t.Fatalf("a session without a stored expiry must load empty, got %v", s.Values)
 	}
 }
