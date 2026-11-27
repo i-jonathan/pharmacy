@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"pharmacy/config"
 	"pharmacy/httperror"
@@ -32,7 +33,9 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			}
 			config.StartSession(session)
 			session.Values["next"] = r.URL.RequestURI()
-			session.Save(r, w)
+			if err := session.Save(r, w); err != nil {
+				log.Printf("auth: saving the page to return to after sign-in: %v", err)
+			}
 			http.Redirect(w, r, "/user/login", http.StatusSeeOther)
 			return
 		}

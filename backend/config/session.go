@@ -46,9 +46,14 @@ func cookieMaxAge(now, expiry time.Time) int {
 }
 
 // RequestIsHTTPS reports whether the browser reached the app over HTTPS: directly over TLS, or
-// through a proxy that says so in X-Forwarded-Proto (see docs/deployment.md).
+// through a proxy that says so in X-Forwarded-Proto (see docs/deployment.md). A chain of proxies
+// sends a list; the first entry is the browser's side.
 func RequestIsHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if r.TLS != nil {
+		return true
+	}
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return strings.EqualFold(strings.TrimSpace(first), "https")
 }
 
 // newSessionStore builds the session store for one request. The cookie is Secure when the
@@ -94,6 +99,11 @@ func LoadSession(r *http.Request) *sessions.Session {
 
 // StartSession stamps a session with when it ends: the next 03:00. Call it before saving a
 // session, signed in or not; LoadSession treats one without it as ended.
+// The cookie's Max-Age is set from the same clock reading, so the browser and the server agree on
+// the end even when a sign-in falls on the stroke of 03:00.
 func StartSession(session *sessions.Session) {
-	session.Values[sessionExpiresKey] = SessionExpiry(sessionNow()).Unix()
+	now := sessionNow()
+	expiry := SessionExpiry(now)
+	session.Values[sessionExpiresKey] = expiry.Unix()
+	session.Options.MaxAge = cookieMaxAge(now, expiry)
 }

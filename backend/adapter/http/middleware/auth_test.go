@@ -158,3 +158,30 @@ func TestSignedOutRedirectRemembersThePage(t *testing.T) {
 		t.Fatalf("sign-in should find next = /app/sales/history, got %v", got)
 	}
 }
+
+// csrfCookie fetches a CSRF token through the middleware and returns the cookie it sets.
+func csrfCookie(t *testing.T, forwardedProto string) *http.Cookie {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "http://shop.test/csrf-token", nil)
+	if forwardedProto != "" {
+		r.Header.Set("X-Forwarded-Proto", forwardedProto)
+	}
+	rec := httptest.NewRecorder()
+	CSRFMiddleware(http.HandlerFunc(CSRFTokenHandler)).ServeHTTP(rec, r)
+	for _, c := range rec.Result().Cookies() {
+		if strings.HasPrefix(c.Name, "_gorilla_csrf") {
+			return c
+		}
+	}
+	t.Fatalf("no CSRF cookie was set (status %d)", rec.Code)
+	return nil
+}
+
+func TestCSRFCookieIsSecureOnlyOverHTTPS(t *testing.T) {
+	if csrfCookie(t, "").Secure {
+		t.Error("over plain HTTP the CSRF cookie must not be Secure, or the shop LAN can't save")
+	}
+	if !csrfCookie(t, "https").Secure {
+		t.Error("behind an HTTPS proxy the CSRF cookie must be Secure")
+	}
+}

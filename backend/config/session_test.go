@@ -57,7 +57,12 @@ func TestRequestIsHTTPS(t *testing.T) {
 	if !RequestIsHTTPS(tls) {
 		t.Error("a TLS request is HTTPS")
 	}
-	for proto, want := range map[string]bool{"https": true, "HTTPS": true, "http": false} {
+	cases := map[string]bool{
+		"https": true, "HTTPS": true, "http": false, "": false,
+		// A chain of proxies lists the browser's side first.
+		"https, http": true, "http, https": false, " https ": true,
+	}
+	for proto, want := range cases {
 		r := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)
 		r.Header.Set("X-Forwarded-Proto", proto)
 		if got := RequestIsHTTPS(r); got != want {
@@ -183,7 +188,8 @@ func TestSignedOutSessionKeepsItsValuesUntilItEnds(t *testing.T) {
 	if err := s.Save(r, rec); err != nil {
 		t.Fatal(err)
 	}
-	if got := LoadSession(requestWith(rec.Result().Cookies()[0])).Values["next"]; got != "/app/sales" {
+	loaded := LoadSession(requestWith(rec.Result().Cookies()[0]))
+	if got := loaded.Values["next"]; got != "/app/sales" {
 		t.Fatalf("next = %v, want /app/sales", got)
 	}
 }
@@ -192,5 +198,29 @@ func TestUndecodableCookieLoadsEmpty(t *testing.T) {
 	s := LoadSession(requestWith(&http.Cookie{Name: SessionName, Value: "not-a-session"}))
 	if s == nil || len(s.Values) != 0 || !s.IsNew {
 		t.Fatalf("an undecodable cookie must load as a new, empty session, got %+v", s)
+	}
+}
+
+// The cookie's Max-Age and the stored end come from one clock reading, so a sign-in on the stroke
+// of 03:00 can't get a 1 s cookie that the server would accept for a day.
+func TestStartSessionSetsMaxAgeFromTheSameReading(t *testing.T) {
+	readings := []time.Time{
+		time.Date(2026, 11, 27, 2, 59, 59, 999_500_000, time.Local), // LoadSession
+		time.Date(2026, 11, 27, 3, 0, 0, 100_000, time.Local),       // StartSession
+	}
+	old := sessionNow
+	sessionNow = func() time.Time {
+		at := readings[0]
+		if len(readings) > 1 {
+			readings = readings[1:]
+		}
+		return at
+	}
+	t.Cleanup(func() { sessionNow = old })
+
+	s := LoadSession(httptest.NewRequest(http.MethodGet, "http://shop.test/", nil))
+	StartSession(s)
+	if s.Options.MaxAge < 23*60*60 {
+		t.Fatalf("Max-Age %d s disagrees with the stored end (tomorrow's 03:00)", s.Options.MaxAge)
 	}
 }

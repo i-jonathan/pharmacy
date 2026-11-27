@@ -120,6 +120,12 @@ session cookie works for 30 days, and `/ws` and every route trust it.
    `Secure`, and over HTTP it doesn't. The existing CSRF refusal test still passes.
    Also from review: sign-out with an unreadable cookie redirects and clears it instead of a 500
    (`controller/user_test.go`), and the daylight-saving expiry test.
+   From the second review: `/user/logout` comes off `AuthMiddleware` (otherwise an ended session
+   was sent to sign in with `next=/user/logout` and signed straight out again; this also closes
+   T-110), tested through the router (`router/user_test.go`). `StartSession` sets the cookie's
+   Max-Age from the same clock reading as the stored end. The signed-out redirect logs a failed
+   save.
+4b. `RequestIsHTTPS` reads the first entry of a comma-separated `X-Forwarded-Proto`.
 5. `docs/deployment.md`: replace the Known-gaps entry with a short note on when cookies are Secure
    and the one-time sign-out at deploy. Update the `CLAUDE.md` `/ws` gotcha line if needed.
 
@@ -149,7 +155,11 @@ approved with the plan.
 3. CSRF cookie Secure per request, and docs (steps 4-5).
 
 ## Follow-up cards
-None new. Sign-out ending the session on the server is already T-023. I'll add a line to T-023
+- T-153 Sign out by POST with a CSRF check (P2, Security hardening, added): today any site can sign a user out
+  with a link to `/user/logout`, and `SameSite=Lax` still sends the cookie on that navigation. Found
+  in the second review; needs TopNav to submit a form.
+
+Otherwise none new. Sign-out ending the session on the server is already T-023. I'll add a line to T-023
 saying that sign-out leaves a copied cookie valid until 03:00.
 
 ## Sources

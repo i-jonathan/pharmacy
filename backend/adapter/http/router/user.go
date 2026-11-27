@@ -4,7 +4,6 @@ import (
 	"html/template"
 	"net/http"
 	"pharmacy/adapter/http/controller"
-	"pharmacy/adapter/http/middleware"
 	"pharmacy/httperror"
 	"pharmacy/service"
 )
@@ -15,7 +14,9 @@ func InitUserRouter(svc service.UserService, tmpl *template.Template) http.Handl
 
 	userMux.HandleFunc(http.MethodGet+" /login", userController.GetLoginPage)
 	userMux.HandleFunc(http.MethodPost+" /login", userController.HandleLogin)
-	userMux.Handle("/logout", middleware.AuthMiddleware(http.HandlerFunc(userController.LogoutHandler)))
+	// Not behind AuthMiddleware: sign-out copes with any cookie, and sending an ended session to
+	// sign in would remember /user/logout as the page to return to.
+	userMux.HandleFunc("/logout", userController.LogoutHandler)
 
 	userMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		httperror.NotFound("User Page Not Found", nil).Render(w, tmpl)

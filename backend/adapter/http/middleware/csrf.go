@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"pharmacy/config"
 	"pharmacy/httperror"
-	"strings"
 
 	"github.com/gorilla/csrf"
 )
@@ -41,21 +40,28 @@ func CSRFTokenHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"token": csrf.Token(r)})
 }
 
-var csrfProtection = csrf.Protect(
-	csrfAuthKey(),
-	csrf.Secure(false),
-	csrf.HttpOnly(true),
-	csrf.Path("/"),
-	csrf.ErrorHandler(http.HandlerFunc(csrfErrorHandler)),
-)
+// csrfProtection builds the CSRF check; secure marks its cookie Secure, for HTTPS requests.
+func csrfProtection(secure bool) func(http.Handler) http.Handler {
+	return csrf.Protect(
+		csrfAuthKey(),
+		csrf.Secure(secure),
+		csrf.HttpOnly(true),
+		csrf.Path("/"),
+		csrf.ErrorHandler(http.HandlerFunc(csrfErrorHandler)),
+	)
+}
 
+// CSRFMiddleware checks the CSRF token on saves. Over HTTPS (config.RequestIsHTTPS, the same check
+// the session cookie uses) the cookie is Secure; over plain HTTP, on the shop's own network, it
+// isn't, and the check is told the request is plain HTTP so it doesn't expect an https:// origin.
 func CSRFMiddleware(next http.Handler) http.Handler {
-	protected := csrfProtection(next)
+	overHTTPS := csrfProtection(true)(next)
+	overHTTP := csrfProtection(false)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forwardedProto := strings.ToLower(r.Header.Get("X-Forwarded-Proto"))
-		if r.TLS == nil && (forwardedProto == "" || forwardedProto == "http") {
-			r = csrf.PlaintextHTTPRequest(r)
+		if config.RequestIsHTTPS(r) {
+			overHTTPS.ServeHTTP(w, r)
+			return
 		}
-		protected.ServeHTTP(w, r)
+		overHTTP.ServeHTTP(w, csrf.PlaintextHTTPRequest(r))
 	})
 }
