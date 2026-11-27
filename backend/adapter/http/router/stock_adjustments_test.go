@@ -64,11 +64,12 @@ func withSession(t *testing.T, req *http.Request, perms ...string) *http.Request
 		granted[p] = true
 	}
 	body, _ := json.Marshal(granted)
-	store := config.NewSessionStore()
+	signIn := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
-	session, _ := store.New(req, "session")
+	session := config.LoadSession(signIn)
+	config.StartSession(session)
 	session.Values["permissions"] = string(body)
-	if err := session.Save(req, rec); err != nil {
+	if err := session.Save(signIn, rec); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range rec.Result().Cookies() {

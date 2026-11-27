@@ -79,17 +79,22 @@ session cookie works for 30 days, and `/ws` and every route trust it.
 
 ## Design
 - `config/session.go`
-  - `NewSessionStore(r *http.Request)`: codecs `MaxAge(86400)`, so no saved session lives past
-    24 h on the server. Options: `Path "/"`, `HttpOnly`, `SameSite Lax`,
+  - `newSessionStore(r *http.Request)` (unexported; `NewSessionStore()` is removed): codecs
+    `MaxAge(25 h)`, so no saved session lives past 25 h on the server (24 h, or 25 on the night
+    clocks go back). Options: `Path "/"`, `HttpOnly`, `SameSite Lax`,
     `Secure: RequestIsHTTPS(r)`, and `MaxAge: cookieMaxAge(now, SessionExpiry(now))` rounded up,
     minimum 1.
   - `RequestIsHTTPS(r)`: moved from `csrf.go` (`r.TLS != nil` or `X-Forwarded-Proto` `https`) so
     both use one check.
-  - `LoadSession(r) (*sessions.Store, *sessions.Session)`: gets `"session"`, or a new one when
+  - `LoadSession(r) *sessions.Session`: gets `"session"`, or a new one when
     decoding fails. When the stored `expires_at` (unix seconds) is missing or not after now, it
     returns a new, empty session in its place. Every reader uses it.
-  - `StartSession(session, now)`: sets `expires_at` = `SessionExpiry(now).Unix()`. Called at
-    sign-in.
+  - `StartSession(session)`: sets `expires_at` = `SessionExpiry(now).Unix()`, using the
+    package clock `sessionNow` that tests move. Called before every save: at sign-in, and on the
+    signed-out redirect that remembers `next` (otherwise sign-in would find that session ended and
+    lose the page).
+  - `SessionExpiry` moves to the next *calendar* day's 03:00 rather than adding 24 h, so a
+    daylight-saving change can't make it 02:00 or 04:00 (added after review, approved 2026-11-27).
 - Callers switched to `LoadSession`: `AuthMiddleware`, `RequirePermissions`,
   `AddPermissionsToContext`, `GetLoginPage`, `HandleLogin`, `LogoutHandler`, `ServeV2`. Sign-out
   keeps working on an ended session (it just clears the cookie).
@@ -104,14 +109,17 @@ session cookie works for 30 days, and `/ws` and every route trust it.
    cookie written over HTTPS has `Secure` and `SameSite=Lax`, over plain HTTP no `Secure`, with
    `X-Forwarded-Proto: https` it has `Secure`.
 2. `LoadSession`/`StartSession` and the expiry rule. Tests: a session with `expires_at` in the past
-   loads empty; one without `expires_at` loads empty; one in the future loads with its values. A
-   cookie saved more than 24 h ago fails to decode (fake codec clock).
+   loads empty; one without `expires_at` loads empty; one in the future loads with its values.
+   The codec max age itself is not tested: securecookie's clock can't be moved from outside the
+   package, and backdating a cookie would mean forging its signed format by hand.
 3. Switch all seven callers. Tests in `middleware/auth_test.go`: `AuthMiddleware` with an expired
    session cookie gives 401 for an API call and the redirect for a page. `RequirePermissions` with
    an expired session refuses even though the cookie carries the permission. A valid session still
    passes.
 4. CSRF Secure per request. Test: the CSRF cookie set over HTTPS (`X-Forwarded-Proto: https`) has
    `Secure`, and over HTTP it doesn't. The existing CSRF refusal test still passes.
+   Also from review: sign-out with an unreadable cookie redirects and clears it instead of a 500
+   (`controller/user_test.go`), and the daylight-saving expiry test.
 5. `docs/deployment.md`: replace the Known-gaps entry with a short note on when cookies are Secure
    and the one-time sign-out at deploy. Update the `CLAUDE.md` `/ws` gotcha line if needed.
 

@@ -155,3 +155,42 @@ func TestSessionWithoutStoredExpiryHasEnded(t *testing.T) {
 		t.Fatalf("a session without a stored expiry must load empty, got %v", s.Values)
 	}
 }
+
+// On a daylight-saving change the next day's 03:00 is 23 or 25 hours away, not 24.
+func TestSessionExpiryAcrossADaylightSavingChange(t *testing.T) {
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Skip("no time zone data:", err)
+	}
+	// Clocks go back at 02:00 BST on Sunday 25 October 2026.
+	signIn := time.Date(2026, 10, 24, 3, 30, 0, 0, london)
+	want := time.Date(2026, 10, 25, 3, 0, 0, 0, london)
+	if got := SessionExpiry(signIn); !got.Equal(want) {
+		t.Fatalf("SessionExpiry(%v) = %v, want %v", signIn, got, want)
+	}
+	if left := want.Sub(signIn); left > sessionCodecMaxAge*time.Second {
+		t.Fatalf("a session %v long outlives the codec max age", left)
+	}
+}
+
+// The signed-out redirect saves the page to return to; sign-in must still find it.
+func TestSignedOutSessionKeepsItsValuesUntilItEnds(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)
+	s := LoadSession(r)
+	StartSession(s)
+	s.Values["next"] = "/app/sales"
+	rec := httptest.NewRecorder()
+	if err := s.Save(r, rec); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadSession(requestWith(rec.Result().Cookies()[0])).Values["next"]; got != "/app/sales" {
+		t.Fatalf("next = %v, want /app/sales", got)
+	}
+}
+
+func TestUndecodableCookieLoadsEmpty(t *testing.T) {
+	s := LoadSession(requestWith(&http.Cookie{Name: SessionName, Value: "not-a-session"}))
+	if s == nil || len(s.Values) != 0 || !s.IsNew {
+		t.Fatalf("an undecodable cookie must load as a new, empty session, got %+v", s)
+	}
+}

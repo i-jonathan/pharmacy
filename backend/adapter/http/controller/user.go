@@ -24,19 +24,14 @@ func NewUserController(svc service.UserService, tmpl *template.Template) *userCo
 }
 
 func (c *userController) GetLoginPage(w http.ResponseWriter, r *http.Request) {
-	store := config.NewSessionStore()
-	session, err := store.Get(r, "session")
-	if err != nil {
-		session, _ = store.New(r, "session")
-	}
-
+	session := config.LoadSession(r)
 	if userID, ok := session.Values[constant.UserSessionKey]; ok && userID != nil {
 		http.Redirect(w, r, "/app/", http.StatusSeeOther)
 		return
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	err = c.template.ExecuteTemplate(w, "login-v2.html", map[string]any{
+	err := c.template.ExecuteTemplate(w, "login-v2.html", map[string]any{
 		"CSRFToken":  csrf.Token(r),
 		"LoginError": r.URL.Query().Has("error"),
 	})
@@ -62,12 +57,8 @@ func (c *userController) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	store := config.NewSessionStore()
-
-	session, err := store.Get(r, "session")
-	if err != nil {
-		session, _ = store.New(r, "session")
-	}
+	session := config.LoadSession(r)
+	config.StartSession(session)
 
 	permMap := map[string]bool{}
 	for _, p := range u.Permissions {
@@ -97,15 +88,11 @@ func (c *userController) HandleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *userController) LogoutHandler(w http.ResponseWriter, r *http.Request) {
-	store := config.NewSessionStore()
-	session, err := store.Get(r, "session")
-	if err != nil {
-		http.Error(w, "Failed to get session", http.StatusInternalServerError)
-		return
+	// An unreadable or ended cookie loads as an empty session, so sign-out still clears it.
+	session := config.LoadSession(r)
+	for k := range session.Values {
+		delete(session.Values, k)
 	}
-
-	// Remove the user session key
-	delete(session.Values, constant.UserSessionKey)
 
 	// Expire session immediately
 	session.Options.MaxAge = -1

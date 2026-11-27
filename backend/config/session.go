@@ -17,9 +17,9 @@ const SessionName = "session"
 const sessionExpiresKey = "expires_at"
 
 // sessionCodecMaxAge is how old a saved session cookie may be before the server refuses to decode
-// it. Every session ends at the 03:00 after it was saved, which is never more than 24 h away, so
-// this only backs up the stored expiry.
-const sessionCodecMaxAge = 24 * 60 * 60
+// it. Every session ends at the 03:00 after it was saved, which is never more than 25 h away (24,
+// or 25 on the night clocks go back), so this only backs up the stored expiry.
+const sessionCodecMaxAge = 25 * 60 * 60
 
 // sessionNow is the session clock; a var so tests can move it.
 var sessionNow = time.Now
@@ -28,7 +28,8 @@ var sessionNow = time.Now
 func SessionExpiry(now time.Time) time.Time {
 	expiry := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location())
 	if !now.Before(expiry) {
-		expiry = expiry.Add(24 * time.Hour)
+		// The next calendar day's 03:00, not 24 h on: a daylight-saving change makes them differ.
+		expiry = time.Date(now.Year(), now.Month(), now.Day()+1, 3, 0, 0, 0, now.Location())
 	}
 	return expiry
 }
@@ -60,17 +61,10 @@ func newSessionStore(r *http.Request) *sessions.CookieStore {
 		Path:     "/",
 		MaxAge:   cookieMaxAge(now, SessionExpiry(now)),
 		HttpOnly: true,
-		Secure:   r != nil && RequestIsHTTPS(r),
+		Secure:   RequestIsHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	}
 	return s
-}
-
-// NewSessionStore is the store without a request; it never marks the cookie Secure.
-//
-// Deprecated: use LoadSession, which also enforces the session's end.
-func NewSessionStore() *sessions.CookieStore {
-	return newSessionStore(nil)
 }
 
 // LoadSession returns the request's session. A session that cannot be decoded, has passed its
@@ -98,7 +92,8 @@ func LoadSession(r *http.Request) *sessions.Session {
 	return session
 }
 
-// StartSession stamps a session being signed in with when it ends: the next 03:00.
+// StartSession stamps a session with when it ends: the next 03:00. Call it before saving a
+// session, signed in or not; LoadSession treats one without it as ended.
 func StartSession(session *sessions.Session) {
 	session.Values[sessionExpiresKey] = SessionExpiry(sessionNow()).Unix()
 }

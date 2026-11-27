@@ -17,11 +17,7 @@ func wantsPage(r *http.Request) bool {
 
 func AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		store := config.NewSessionStore()
-		session, err := store.Get(r, "session")
-		if err != nil {
-			session, _ = store.New(r, "session")
-		}
+		session := config.LoadSession(r)
 
 		val, ok := session.Values[constant.UserSessionKey]
 		userID, castOk := val.(int)
@@ -34,6 +30,7 @@ func AuthMiddleware(next http.Handler) http.Handler {
 					JSONRespond(w)
 				return
 			}
+			config.StartSession(session)
 			session.Values["next"] = r.URL.RequestURI()
 			session.Save(r, w)
 			http.Redirect(w, r, "/user/login", http.StatusSeeOther)
@@ -60,11 +57,7 @@ func forbid(w http.ResponseWriter, r *http.Request) {
 func RequirePermissions(mode constant.RequirePermissionMode, requiredPermissions ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			store := config.NewSessionStore()
-			session, err := store.Get(r, "session")
-			if err != nil {
-				session, _ = store.New(r, "session")
-			}
+			session := config.LoadSession(r)
 
 			permJSON, ok := session.Values["permissions"].(string)
 			if !ok {
@@ -110,11 +103,7 @@ func RequirePermissions(mode constant.RequirePermissionMode, requiredPermissions
 
 func AddPermissionsToContext(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		store := config.NewSessionStore()
-		session, err := store.Get(r, "session")
-		if err != nil {
-			session, _ = store.New(r, "session")
-		}
+		session := config.LoadSession(r)
 
 		permJSON, ok := session.Values[constant.PermissionsSessionKey].(string)
 		if !ok {
