@@ -47,13 +47,19 @@ func cookieMaxAge(now, expiry time.Time) int {
 
 // RequestIsHTTPS reports whether the browser reached the app over HTTPS: directly over TLS, or
 // through a proxy that says so in X-Forwarded-Proto (see docs/deployment.md). A chain of proxies
-// sends a list; the first entry is the browser's side.
+// may send a list, in no agreed order, so any https entry counts: a false yes only gives that
+// client a Secure cookie it won't send back over HTTP, while a false no fails every save's CSRF
+// check.
 func RequestIsHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
 	}
-	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
-	return strings.EqualFold(strings.TrimSpace(first), "https")
+	for _, proto := range strings.Split(r.Header.Get("X-Forwarded-Proto"), ",") {
+		if strings.EqualFold(strings.TrimSpace(proto), "https") {
+			return true
+		}
+	}
+	return false
 }
 
 // newSessionStore builds the session store for one request. The cookie is Secure when the

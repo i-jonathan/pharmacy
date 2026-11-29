@@ -53,7 +53,7 @@ session cookie works for 30 days, and `/ws` and every route trust it.
 | Gap | Source | In scope? |
 |---|---|---|
 | Server refuses a session after its 03:00 expiry (stored in the session) | `code` | yes |
-| Codec max age tightened from 30 days to 24 h as a backstop | `code` | yes |
+| Codec max age tightened from 30 days to 25 h as a backstop | `code` | yes |
 | `MaxAge` rounded up, never 0 | `code` | yes |
 | Session cookie `Secure` on HTTPS requests, `SameSite=Lax` | `code`, `web` | yes |
 | CSRF cookie `Secure` on HTTPS requests | `code` | yes |
@@ -104,7 +104,7 @@ session cookie works for 30 days, and `/ws` and every route trust it.
   sign-in redirect.
 
 ## Steps
-1. `config/session.go`: `cookieMaxAge` rounding, `RequestIsHTTPS`, store options, the 24 h codec
+1. `config/session.go`: `cookieMaxAge` rounding, `RequestIsHTTPS`, store options, the 25 h codec
    max age. Tests in `config/session_test.go`: rounding (0.4 s left → 1; exactly n s → n); the
    cookie written over HTTPS has `Secure` and `SameSite=Lax`, over plain HTTP no `Secure`, with
    `X-Forwarded-Proto: https` it has `Secure`.
@@ -125,7 +125,12 @@ session cookie works for 30 days, and `/ws` and every route trust it.
    T-110), tested through the router (`router/user_test.go`). `StartSession` sets the cookie's
    Max-Age from the same clock reading as the stored end. The signed-out redirect logs a failed
    save.
-4b. `RequestIsHTTPS` reads the first entry of a comma-separated `X-Forwarded-Proto`.
+4b. `RequestIsHTTPS` counts the request as HTTPS when any entry of a comma-separated
+   `X-Forwarded-Proto` is `https` (the old CSRF check was this lenient; final review).
+4c. CSRF key label `pharmacy/csrf/v1` → `v2`, so existing non-Secure CSRF cookies are replaced at
+   once instead of living out their 12 h (final review). Not fixed: a request that straddles 03:00
+   by milliseconds can pass `AuthMiddleware` and then be refused 403 by `RequirePermissions`; a
+   per-request verdict would need state that a session marker can't carry safely.
 5. `docs/deployment.md`: replace the Known-gaps entry with a short note on when cookies are Secure
    and the one-time sign-out at deploy. Update the `CLAUDE.md` `/ws` gotcha line if needed.
 

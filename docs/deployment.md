@@ -79,17 +79,20 @@ a minute.
 
 - A session ends at the next 03:00 (server time) after sign-in. The browser drops the cookie then,
   and the server refuses it too, so a copied cookie stops working at the same moment.
-- Over HTTPS (TLS, or `X-Forwarded-Proto: https` from the proxy) the session and CSRF cookies are
-  marked `Secure`; over plain HTTP on the shop's own network they aren't, so that keeps working.
-  Both are `HttpOnly` and `SameSite=Lax`.
-- **Advised:** redirect HTTP to HTTPS at the proxy, and don't also serve the app on plain HTTP under
-  the same name.
-- Deploying T-024 signs everyone out once: sessions saved before it don't carry their end time.
+- Over HTTPS (TLS, or `https` in `X-Forwarded-Proto` from the proxy) the session and CSRF cookies
+  are marked `Secure`. Over plain HTTP they aren't, so a shop that runs the app only on its own
+  network without HTTPS still works. Both are `HttpOnly` and `SameSite=Lax`.
+- **Required once a name is served over HTTPS:** redirect HTTP to HTTPS at the proxy for that name.
+  A browser that has the `Secure` cookies from `https://shop` refuses the plain ones from
+  `http://shop`, so on that name it can't sign in or save over plain HTTP.
+- Deploying T-024 signs everyone out once: sessions saved before it don't carry their end time. The
+  CSRF key changes too (`pharmacy/csrf/v2`), so each open tab's first save is refused once and
+  retried by the app; nobody needs to do anything.
 
 ## Known gaps
 
 - Sign-out removes the cookie from the browser, but a copy of it keeps working until 03:00
-  (T-023). Sign-in has no rate limit yet (T-150), and there are no security headers (T-151).
+  (T-023). Sign-out is a plain link, so another site can sign a user out (T-153). Sign-in has no rate limit yet (T-150), and there are no security headers (T-151).
 - No health-check endpoint or graceful shutdown yet (T-027), and no automated backups (T-026).
 
 ## Sources

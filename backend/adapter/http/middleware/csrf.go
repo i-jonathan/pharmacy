@@ -18,7 +18,9 @@ func csrfAuthKey() []byte {
 	if secret == "" {
 		panic("CSRF_KEY or SESSION_SECRET must be configured")
 	}
-	key := sha256.Sum256([]byte("pharmacy/csrf/v1:" + secret))
+	// v2 since T-024: CSRF cookies made before it weren't Secure, and gorilla/csrf only writes its
+	// cookie with a new token, so the new key makes every browser get a new, Secure one.
+	key := sha256.Sum256([]byte("pharmacy/csrf/v2:" + secret))
 	return key[:]
 }
 

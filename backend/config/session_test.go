@@ -59,8 +59,8 @@ func TestRequestIsHTTPS(t *testing.T) {
 	}
 	cases := map[string]bool{
 		"https": true, "HTTPS": true, "http": false, "": false,
-		// A chain of proxies lists the browser's side first.
-		"https, http": true, "http, https": false, " https ": true,
+		// A chain of proxies sends a list, in no order every proxy agrees on.
+		"https, http": true, "http, https": true, " https ": true, "http, http": false,
 	}
 	for proto, want := range cases {
 		r := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// A cookie the server can no longer read (older than 24 h, old secret, tampered) still signs out.
+// A cookie the server can no longer read (older than 25 h, old secret, tampered) still signs out.
 func TestLogoutWithAnUnreadableCookie(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/user/logout", nil)
 	r.AddCookie(&http.Cookie{Name: config.SessionName, Value: "not-a-session"})
