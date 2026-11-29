@@ -58,7 +58,7 @@ The UI shows a closed order that received something as "partially filled" (`show
 |---|---|---|
 | Starts | `PurchaseOrders.vue` `save()` | `validateLines` (whole quantities ≥ 1, not below received); `confirmLargeOrder` asks when a line is ≥ `CONFIRM_QUANTITY` (100,000) or there are more than `CONFIRM_LINES` (200) lines |
 | Request | `POST /inventory/purchase-orders` | `{id, version, supplier, note, items: [{id, product_id, name, manufacturer, note, quantity}]}`; `id: 0` creates. No idempotency key |
-| Gate | `AuthMiddleware`, `AddPermissionsToContext`, `RequirePermissions(any: purchaseorder:draft, purchaseorder:approve)`, CSRF | Before T-050, "any" mode let a user with neither permission through to the handler (the service still refused); it now answers 403 |
+| Gate | `middleware.Auth`, `RequirePermissions(any: purchaseorder:draft, purchaseorder:approve)`, CSRF | Before T-050, "any" mode let a user with neither permission through to the handler (the service still refused); it now answers 403 |
 | Service | `SavePurchaseOrder` | `normalizePurchaseOrderRequest` (trim, lengths, ≥ 1 item, quantity 1..`math.MaxInt32`, no duplicate product or duplicate new-item name+manufacturer). Create: status `open` for approvers, `draft` for drafters. Edit: `GetPurchaseOrderForUpdateTx` (row lock), version must match, `checkPurchaseOrderEditable`, `planPurchaseOrderEdit` (received lines keep their identity, can't drop below received, can't be removed). Supplier resolved by `resolveSupplier` (find-or-create, case-insensitive). No-op edits write nothing |
 | Data | `purchase_order`, `purchase_order_item`, `supplier` | Header update bumps `version`; active orders get `refreshPurchaseOrderStatusQuery` |
 | Side effects | `audit_log` | `created` or `edited` with a diff (`describePurchaseOrderEdit`) |
@@ -103,7 +103,7 @@ No migration: the retired draft uses the existing `closed` status.
 |---|---|---|
 | Starts | `PurchaseOrders.vue` `receive()` → `/receive-items?purchase_order=:id`; `ReceiveItems.vue` `openPurchaseOrderFromRoute` | Lines pre-filled with outstanding quantities (`claimPurchaseOrderLine`); lines without a product must be created or linked first. Before sending, `receiveItems()` adds rows per order line (`purchaseOrderExcess`) and asks "More than was ordered" through the shared confirm dialog when a line is over; the check is screen-only, and `refreshPurchaseOrderOutstanding` re-reads the order first (`syncRowsWithOrder`) so the figures aren't stale |
 | Request | `POST /inventory/receive-items` | `ReceiveSupplyRequest` with `purchase_order_id` and per-row `purchase_order_item_id`; carries the receipt's idempotency key |
-| Gate | `AuthMiddleware`, `AddPermissionsToContext`, CSRF | No permission check. The Receive button is shown only to approvers, but the route accepts anyone signed in |
+| Gate | `middleware.Auth`, CSRF | No permission check. The Receive button is shown only to approvers, but the route accepts anyone signed in |
 | Service | `ReceiveProductSupply` → `applyPurchaseOrderReceipt` in the same transaction | `groupPurchaseOrderReceipts` totals rows per order line (one line may arrive as several batches); order locked; must be `open`/`partial`; each line matches its product and its received total stays within 32 bits (`maxPurchaseOrderQuantity`, checked under the order lock); more than ordered is allowed (T-123); `receivePurchaseOrderItemQuery` guards the line's product and fills `product_id` for new items |
 | Data | `receiving_batch`, `product_batch.purchase_order_item_id`, `stock_movement` (`IN_PURCHASE`), `purchase_order_item.received_quantity` | Then `refreshPurchaseOrderStatusQuery` |
 | Side effects | `audit_log` | `received` with each line, `outstanding_after` (never below 0) and `over_received_by` |
@@ -128,7 +128,7 @@ Generated in the browser by `exportOrder` (jsPDF + autotable); the server isn't 
 | `purchaseorder:draft` | Cashier (migration 000043) | Route `mayDraft` on save and submit; services `canDraftPurchaseOrders`; UI `canDraft`, `Sidebar.vue`, `LowStockPage.vue` |
 | `purchaseorder:approve` | Manager, Admin (000043) | Route `mayApprove` on approve, reject, close, move, pending-count; services `requireApprover`, `canApprovePurchaseOrders`; UI `canApprove` |
 
-Migration 000043 grants by role name. Permissions are read from the session, so users must log in again after a change (T-023).
+Migration 000043 grants by role name. Permissions are read fresh on every request (cached up to a minute, cleared by admin changes), so a change applies on the person's next request without signing in again (T-023).
 
 ## Data model
 
