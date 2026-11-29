@@ -535,7 +535,48 @@ const listUsersQuery = `
 
 const updateUserRoleQuery = `UPDATE users SET role_id = $1 WHERE id = $2`
 
-const updateUserPasswordQuery = `UPDATE users SET password = $1 WHERE id = $2`
+// A new password ends the user's sessions, except $3 (the admin's own, when they reset their own
+// password; 0 for none): a cookie signed in under the old password stops working.
+const updateUserPasswordQuery = `
+	WITH ended AS (
+		UPDATE user_session SET ended_at = now()
+		WHERE user_id = $2 AND ended_at IS NULL AND id <> $3
+	)
+	UPDATE users SET password = $1 WHERE id = $2`
+
+// createSessionQuery records a sign-in, first deleting sessions a week past their end.
+const createSessionQuery = `
+	WITH old AS (DELETE FROM user_session WHERE expires_at < now() - interval '7 days')
+	INSERT INTO user_session (user_id, expires_at) VALUES ($1, $2) RETURNING id`
+
+// fetchSessionAccessQuery is what every signed-in request is checked against: the session must
+// be open and unexpired, and belong to the user; it returns the user's names and permission keys
+// (resource:action, lowercased by the caller).
+const fetchSessionAccessQuery = `
+	SELECT
+		u.id AS user_id,
+		u.username,
+		r.name AS role_name,
+		COALESCE(
+			array_agg(p.resource || ':' || p.action) FILTER (WHERE p.id IS NOT NULL),
+			'{}'
+		) AS permissions
+	FROM user_session s
+	JOIN users u ON u.id = s.user_id
+	JOIN roles r ON r.id = u.role_id
+	LEFT JOIN role_permissions rp ON rp.role_id = r.id
+	LEFT JOIN permissions p ON p.id = rp.permission_id
+	WHERE s.id = $1 AND s.ended_at IS NULL AND s.expires_at > now()
+	GROUP BY u.id, u.username, r.name`
+
+const endSessionQuery = `
+	UPDATE user_session SET ended_at = now() WHERE id = $1 AND ended_at IS NULL`
+
+const userExistsQuery = `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`
+
+const endUserSessionsQuery = `
+	UPDATE user_session SET ended_at = now()
+	WHERE user_id = $1 AND ended_at IS NULL AND id <> $2`
 
 const createCategoryQuery = `INSERT INTO category (name) VALUES ($1) RETURNING id`
 
