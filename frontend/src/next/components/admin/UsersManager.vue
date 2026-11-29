@@ -46,10 +46,16 @@
                             {{ formatDate(user.created_at) }}
                         </td>
                         <td class="px-6 py-4">
-                            <button
-                                @click="openResetPassword(user)"
-                                class="text-sm text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors"
-                            >Reset Password</button>
+                            <div class="flex flex-wrap gap-x-4 gap-y-1">
+                                <button
+                                    @click="openResetPassword(user)"
+                                    class="text-sm text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors"
+                                >Reset Password</button>
+                                <button
+                                    @click="signOutEverywhere(user)"
+                                    class="text-sm text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"
+                                >Sign out everywhere</button>
+                            </div>
                         </td>
                     </tr>
                 </tbody>
@@ -177,9 +183,15 @@
 
 <script>
 import { csrfFetch } from "../../lib/csrf.js";
+import { readError } from "../../lib/api.js";
+import { useConfirm } from "../../composables/useConfirm.js";
+import { UserKey } from "../../composables/usePermissions.js";
+
+const { confirm } = useConfirm();
 
 export default {
     name: "UsersManager",
+    inject: { currentUser: { from: UserKey, default: () => ({ value: { id: 0 } }) } },
     data() {
         return {
             users: [],
@@ -304,6 +316,23 @@ export default {
             } finally {
                 this.resetting = false;
             }
+        },
+        // Ends every session the user has, on every device: for a lost phone or a shared password.
+        async signOutEverywhere(user) {
+            // Your own account: the session you are using stays signed in (the server keeps it).
+            const self = user.id === this.currentUser?.value?.id;
+            await confirm({
+                title: self ? "Sign yourself out everywhere else?" : `Sign ${user.username} out everywhere?`,
+                message: self
+                    ? "Every other device signed in as you is signed out straight away. This one stays signed in."
+                    : "They are signed out on every device straight away and must sign in again. Anything they haven't saved stays on their screen.",
+                confirmLabel: "Sign out everywhere",
+                busyLabel: "Signing out...",
+                run: async () => {
+                    const res = await csrfFetch(`/admin/api/users/${user.id}/sign-out`, { method: "POST" });
+                    if (!res.ok) throw new Error((await readError(res, "Couldn't sign them out.")).message);
+                },
+            });
         },
         formatDate(d) {
             if (!d) return "—";

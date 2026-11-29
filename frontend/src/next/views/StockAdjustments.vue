@@ -272,7 +272,7 @@
 </template>
 
 <script setup>
-import { ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
+import { ref, watch, nextTick, onMounted, onBeforeUnmount, computed } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave } from "vue-router";
 import { Plus, X } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
@@ -304,7 +304,7 @@ const TABS = [
 ];
 
 const { hasPermission } = usePermissions();
-const canAdjust = hasPermission("stock:adjust");
+const canAdjust = computed(() => hasPermission("stock:adjust"));
 const { confirm } = useConfirm();
 const { refresh: refreshFlagCount } = useStockFlags();
 const route = useRoute();
@@ -731,7 +731,7 @@ onBeforeRouteLeave(async () => {
 
 onMounted(async () => {
   window.addEventListener("beforeunload", warnBeforeUnload);
-  if (!canAdjust) return;
+  if (!canAdjust.value) return;
   await load();
   if (!flags.value.length && history.value.length) tab.value = "history";
   // Opened from a product's "Adjust stock": start with that product.

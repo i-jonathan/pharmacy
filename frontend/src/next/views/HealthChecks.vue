@@ -153,9 +153,9 @@ import { usePermissions, useUser } from "../composables/usePermissions.js";
 import { useConfirm } from "../composables/useConfirm.js";
 
 const { hasPermission } = usePermissions();
-const canRecord = hasPermission("healthcheck:record");
-const canLookup = hasPermission("customer:view");
-const canManage = hasPermission("customer:manage");
+const canRecord = computed(() => hasPermission("healthcheck:record"));
+const canLookup = computed(() => hasPermission("customer:view"));
+const canManage = computed(() => hasPermission("customer:manage"));
 const picker = ref(null);
 const printing = ref(false);
 const user = useUser();

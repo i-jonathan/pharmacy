@@ -29,6 +29,7 @@
     </PermissionGate>
 
     <ConfirmDialog />
+    <SignedOutNotice />
     <WhatsNewDialog />
   </div>
 </template>
@@ -41,6 +42,7 @@ import TopNav from "./components/TopNav.vue";
 import PermissionGate from "./components/PermissionGate.vue";
 import AdminPanel from "./components/AdminPanel.vue";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
+import SignedOutNotice from "./components/SignedOutNotice.vue";
 import WhatsNewDialog from "./components/WhatsNewDialog.vue";
 
 const sidebarCollapsed = ref(false);

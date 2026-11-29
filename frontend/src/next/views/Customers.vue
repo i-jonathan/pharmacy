@@ -270,9 +270,9 @@ import { useConfirm } from "../composables/useConfirm.js";
 import { usePermissions } from "../composables/usePermissions.js";
 
 const { hasPermission } = usePermissions();
-const canView = hasPermission("customer:view");
-const canManage = hasPermission("customer:manage");
-const canViewHealth = hasPermission("healthcheck:view");
+const canView = computed(() => hasPermission("customer:view"));
+const canManage = computed(() => hasPermission("customer:manage"));
+const canViewHealth = computed(() => hasPermission("healthcheck:view"));
 const { confirm } = useConfirm();
 
 const customers = ref([]);
@@ -395,7 +395,7 @@ watch([search, showInactive], () => {
 });
 watch(page, load);
 onMounted(() => {
-  if (canView) load();
+  if (canView.value) load();
 });
 onBeforeUnmount(() => {
   clearTimeout(searchTimer);
@@ -487,7 +487,7 @@ onMounted(() => window.addEventListener("beforeunload", warnBeforeUnload));
 onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload));
 
 async function save() {
-  if (saving.value || !canManage) return;
+  if (saving.value || !canManage.value) return;
   const f = form.value;
   if (!f.name.trim()) {
     formError.value = "Enter the customer's name.";

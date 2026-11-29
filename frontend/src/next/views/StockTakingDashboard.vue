@@ -268,7 +268,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
+import { session } from "../lib/session.js";
 import { useRoute } from "vue-router";
 import {
   ClipboardCheck, Clock, AlertTriangle, Package, Plus, RotateCw, AlertCircle,
@@ -632,7 +633,9 @@ function initWebSocket(id) {
     const out = await signedOut();
     // The user may have left the count, or the page, while the check was answered.
     if (pageClosed || countingId.value !== id || websocket !== null) return;
-    if (out) {
+    // Signed out, unless the user signed in again (Continue) while the check was answered: then
+    // the watch on session.signedOut has already passed, so reconnect here.
+    if (out && session.signedOut) {
       liveProblem.value = "signed_out";
       return;
     }
@@ -642,6 +645,18 @@ function initWebSocket(id) {
     reconnectDelay = Math.min(reconnectDelay * 2, 60000);
   };
 }
+
+// Signed in again (Continue on the signed-out notice): reopen the live updates the 401 stopped.
+// The reconnect re-reads the counts (onopen), so nothing sent meanwhile is missed.
+watch(
+  () => session.signedOut,
+  (out) => {
+    const id = countingId.value;
+    if (out || liveProblem.value !== "signed_out" || pageClosed || !id || websocket) return;
+    liveProblem.value = "";
+    initWebSocket(id);
+  },
+);
 
 // refreshCounts re-reads the count after a reconnect: updates and the completion sent while the
 // socket was down never arrive otherwise. A row with a save still waiting keeps what was typed.

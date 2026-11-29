@@ -197,7 +197,7 @@ const props = defineProps({
 });
 
 const { hasPermission } = usePermissions();
-const canCorrect = hasPermission("healthcheck:correct");
+const canCorrect = computed(() => hasPermission("healthcheck:correct"));
 const { confirm } = useConfirm();
 
 const CORRECTION_REASONS = ["Typed wrong", "Wrong unit", "Wrong time of glucose test", "Other"];
