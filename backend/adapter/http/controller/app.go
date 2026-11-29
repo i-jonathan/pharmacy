@@ -23,8 +23,7 @@ func (c *appController) ServeV2(w http.ResponseWriter, r *http.Request) {
 	perms := getPermissionsFromContext(r)
 	userID := getUserIDFromContext(r)
 
-	store := config.NewSessionStore()
-	session, _ := store.Get(r, "session")
+	session := config.LoadSession(r)
 	userName, _ := session.Values[constant.UserNameSessionKey].(string)
 	roleName, _ := session.Values[constant.RoleNameSessionKey].(string)
 

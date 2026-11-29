@@ -52,9 +52,9 @@ What each line is for:
   - the live stock-taking socket (`/ws`, gorilla/websocket's same-origin check); without it, the
     handshake gets 403 and the count screen says "Live updates aren't connecting".
 - **`X-Forwarded-Proto $scheme` (Required when the proxy serves HTTPS).** The app sees plain HTTP from
-  the proxy. It reads this header (`backend/adapter/http/middleware/csrf.go`) to learn the browser used
-  HTTPS. Without it the CSRF check compares the browser's `https://` origin with `http://` and refuses
-  every save.
+  the proxy. It reads this header (`config.RequestIsHTTPS` in `backend/config/session.go`) to learn
+  the browser used HTTPS. Without it the CSRF check compares the browser's `https://` origin with
+  `http://` and refuses every save, and the session and CSRF cookies are not marked `Secure`.
 - **`Upgrade` / `Connection` (Required on `/ws`).** WebSocket needs the HTTP/1.1 upgrade, which nginx
   doesn't pass on by itself. `proxy_http_version 1.1` is nginx's default only from 1.29.7.
 - **`proxy_read_timeout` (Advised on `/ws`).** nginx closes a proxied WebSocket that has sent nothing
@@ -62,7 +62,7 @@ What each line is for:
   every minute. Nothing is lost (the page re-reads the count after each reconnect), but it's needless
   churn. Make it longer than a quiet spell is likely to last.
 - **`X-Forwarded-For` (Advised).** The app doesn't read it today. It is there for nginx-style logs and
-  for future rate limiting (T-024).
+  for future rate limiting (T-150).
 
 Other proxies (Caddy, Traefik, a cloud load balancer) need the same things: keep the browser's
 `Host`, send `X-Forwarded-Proto`, allow WebSocket upgrades on `/ws`, and don't cut idle sockets after
@@ -75,11 +75,26 @@ a minute.
   `8000:8000`. Likewise the database's `5432:5432` is only needed for running migrations and tools from
   the host; `127.0.0.1:5432:5432` keeps it off the network.
 
+## Sessions and cookies
+
+- A session ends at the next 03:00 (server time) after sign-in. The browser drops the cookie then,
+  and the server refuses it too, so a copied cookie stops working at the same moment.
+- Over HTTPS (TLS, or `https` in `X-Forwarded-Proto` from the proxy) the session and CSRF cookies
+  are marked `Secure`. Over plain HTTP they aren't, so a shop that runs the app only on its own
+  network without HTTPS still works. Both are `HttpOnly` and `SameSite=Lax`.
+- **Required once a name is served over HTTPS:** redirect HTTP to HTTPS at the proxy for that name.
+  A browser that has the `Secure` cookies from `https://shop` refuses the plain ones from
+  `http://shop`, so on that name it can't sign in or save over plain HTTP.
+- Deploying T-024 signs everyone out once: sessions saved before it don't carry their end time. The
+  CSRF key changes too (`pharmacy/csrf/v2`). Open app screens are unaffected (they fetch a new
+  token before every save), but a sign-in page that was already open sends the token it loaded
+  with, and refuses the right password as "Invalid username or password" until it is reloaded.
+  **Reload any open sign-in page after deploying.**
+
 ## Known gaps
 
-- Session and CSRF cookies are not marked `Secure`, so the browser would also send them over plain
-  HTTP. Tracked in T-024 (login rate limiting and cookie hardening). Until then, redirect HTTP to HTTPS
-  at the proxy and don't serve the app on plain HTTP from the same name.
+- Sign-out removes the cookie from the browser, but a copy of it keeps working until 03:00
+  (T-023). Sign-out is a plain link, so another site can sign a user out (T-153). Sign-in has no rate limit yet (T-150), and there are no security headers (T-151).
 - No health-check endpoint or graceful shutdown yet (T-027), and no automated backups (T-026).
 
 ## Sources

@@ -18,7 +18,8 @@ func signedInCookie(t *testing.T) string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
-	session, _ := config.NewSessionStore().New(req, "session")
+	session := config.LoadSession(req)
+	config.StartSession(session)
 	session.Values[constant.UserSessionKey] = 7
 	if err := session.Save(req, rec); err != nil {
 		t.Fatal(err)
