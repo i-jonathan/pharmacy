@@ -90,6 +90,17 @@ a minute.
   token before every save), but a sign-in page that was already open sends the token it loaded
   with, and refuses the right password as "Invalid username or password" until it is reloaded.
   **Reload any open sign-in page after deploying.**
+- Every sign-in is a row in `user_session`, and every request checks its row is still open; the
+  permissions, role and name are read from the database with it (kept in memory for up to a
+  minute), not from the cookie, so an admin's change applies on the user's next request. Signing
+  out ends that device's session on the server, so a copy of its cookie stops working; an admin's
+  "Sign out everywhere" and a password reset end all of the user's sessions.
+- **Deploying T-023 signs everyone out once**: cookies from before it have no server-side session.
+  Open screens show "You've been signed out" and keep what's on them; staff sign in again in a new
+  tab and press Continue.
+- **Run one server process.** The in-memory copy is cleared at once by an admin's change only in
+  the process that made it. With more than one process behind the proxy, the others keep the old
+  permissions, and still accept a signed-out cookie, for up to a minute.
 
 ## Known gaps
 

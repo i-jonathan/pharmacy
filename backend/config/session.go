@@ -104,13 +104,14 @@ func LoadSession(r *http.Request) *sessions.Session {
 	return session
 }
 
-// StartSession stamps a session with when it ends: the next 03:00. Call it before saving a
-// session, signed in or not; LoadSession treats one without it as ended.
+// StartSession stamps a session with when it ends, the next 03:00, and returns that time. Call it
+// before saving a session, signed in or not; LoadSession treats one without it as ended.
 // The cookie's Max-Age is set from the same clock reading, so the browser and the server agree on
 // the end even when a sign-in falls on the stroke of 03:00.
-func StartSession(session *sessions.Session) {
+func StartSession(session *sessions.Session) time.Time {
 	now := sessionNow()
 	expiry := SessionExpiry(now)
 	session.Values[sessionExpiresKey] = expiry.Unix()
 	session.Options.MaxAge = cookieMaxAge(now, expiry)
+	return expiry
 }

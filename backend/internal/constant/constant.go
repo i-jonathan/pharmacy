@@ -7,10 +7,19 @@ import (
 type contextKey string
 
 const UserIDKey contextKey = "userID"
+
+// SessionContextKey holds the request's server-side session id (int64), put there by Auth.
+const SessionContextKey contextKey = "sessionID"
+
+// UserAccessKey holds the request's types.UserAccess, put there by the auth middleware.
+const UserAccessKey contextKey = "userAccess"
 const UserSessionKey string = "user_id"
-const UserNameSessionKey string = "user_name"
-const RoleSessionKey string = "role_id"
-const RoleNameSessionKey string = "role_name"
+
+// SessionIDKey holds, in the session cookie, the id of its user_session row (int64).
+const SessionIDKey string = "session_id"
+
+// PermissionsSessionKey is the request context key of the user's permissions
+// (map[string]bool). They are no longer kept in the session cookie.
 const PermissionsSessionKey string = "permissions"
 
 const DefaultPriceName string = "Base"
@@ -74,6 +83,8 @@ const (
 	AuditActionReceiptReprinted    = "receipt_reprinted"
 	AuditActionSaleCustomerChanged = "customer_changed"
 	AuditActionSaleOversold        = "oversold"
+	// AuditActionSignedOutEverywhere: an admin ended every session of a user.
+	AuditActionSignedOutEverywhere = "signed_out_everywhere"
 )
 
 // Stock flag statuses (stock_flag.status).

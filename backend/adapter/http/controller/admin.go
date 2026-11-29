@@ -259,6 +259,30 @@ func (c *adminController) ResetUserPassword(w http.ResponseWriter, r *http.Reque
 	helper.JSONResponse(w, http.StatusOK, map[string]string{"message": "Password reset successfully"})
 }
 
+// SignOutUser ends every session of a user, on every device.
+func (c *adminController) SignOutUser(w http.ResponseWriter, r *http.Request) {
+	actorID, ok := r.Context().Value(constant.UserIDKey).(int)
+	if !ok || actorID <= 0 {
+		httperror.Unauthorized("sign in to sign users out", nil).JSONRespond(w)
+		return
+	}
+	userID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || userID <= 0 {
+		httperror.BadRequest("invalid user id", err).JSONRespond(w)
+		return
+	}
+	if err := c.adminService.SignOutUser(r.Context(), userID, actorID); err != nil {
+		var httperr *httperror.HTTPError
+		if errors.As(err, &httperr) {
+			httperr.JSONRespond(w)
+			return
+		}
+		httperror.ServerError("failed to sign the user out", err).JSONRespond(w)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (c *adminController) ListCategories(w http.ResponseWriter, r *http.Request) {
 	categories, err := c.adminService.GetCategories(r.Context())
 	if err != nil {

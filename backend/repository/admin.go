@@ -83,8 +83,10 @@ func (r *repo) UpdateUserRole(ctx context.Context, userID, roleID int) error {
 	return err
 }
 
-func (r *repo) UpdateUserPassword(ctx context.Context, userID int, hashedPassword string) error {
-	_, err := r.Data.ExecContext(ctx, updateUserPasswordQuery, hashedPassword, userID)
+func (r *repo) UpdateUserPassword(
+	ctx context.Context, userID int, hashedPassword string, keep int64,
+) error {
+	_, err := r.Data.ExecContext(ctx, updateUserPasswordQuery, hashedPassword, userID, keep)
 	return err
 }
 

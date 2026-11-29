@@ -17,6 +17,14 @@ type UserRepository interface {
 	FetchRoleIDByName(ctx context.Context, name string) (int, error)
 	FetchUsernamesByRole(ctx context.Context, roleID int) ([]string, error)
 	BulkFetchUserByIDTx(ctx context.Context, tx *sqlx.Tx, userIDs []int) ([]model.User, error)
+	// CreateSession records a sign-in and returns the session id the cookie carries.
+	CreateSession(ctx context.Context, userID int, expiresAt time.Time) (int64, error)
+	// FetchSessionAccess returns sql.ErrNoRows when the session is ended, expired or unknown.
+	FetchSessionAccess(ctx context.Context, sessionID int64) (types.UserAccess, error)
+	EndSession(ctx context.Context, sessionID int64) error
+	// EndUserSessionsTx ends every open session of the user but keep (0 for none); false when
+	// there is no such user.
+	EndUserSessionsTx(ctx context.Context, tx *sqlx.Tx, userID int, keep int64) (bool, error)
 }
 
 type InventoryRepository interface {
@@ -237,7 +245,8 @@ type AdminRepository interface {
 	GetAllRolesWithPermissions(ctx context.Context) ([]types.RoleWithPermissions, error)
 	ListUsers(ctx context.Context) ([]types.UserListItem, error)
 	UpdateUserRole(ctx context.Context, userID, roleID int) error
-	UpdateUserPassword(ctx context.Context, userID int, hashedPassword string) error
+	// UpdateUserPassword also ends the user's sessions but keep (0 for none).
+	UpdateUserPassword(ctx context.Context, userID int, hashedPassword string, keep int64) error
 	CreateCategory(ctx context.Context, name string) (int, error)
 	UpdateCategory(ctx context.Context, id int, name string) error
 	DeleteCategory(ctx context.Context, id int) error

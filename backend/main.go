@@ -72,47 +72,51 @@ func main() {
 	staticHandler := http.FileServer(http.FS(subFS))
 	r.Handle("/static/", http.StripPrefix("/static/", staticHandler))
 
+	// One access service for the whole server: its cache is what admin changes clear.
+	accessService := service.NewAccessService(store)
+	auth := middleware.Auth(accessService)
+
 	userService := service.NewUserService(store)
-	userRouter := router.InitUserRouter(userService, tmpl)
+	userRouter := router.InitUserRouter(userService, accessService, tmpl)
 	r.Handle("/user/", userRouter)
 
 	dashboardService := service.NewDashboardService(store)
 	dashboardRouter := router.InitDashboardRouter(dashboardService)
-	r.Handle("/api/", middleware.AuthMiddleware(middleware.AddPermissionsToContext(dashboardRouter)))
+	r.Handle("/api/", auth(dashboardRouter))
 
 	appRouter := router.InitAppRouter(tmpl)
-	r.Handle("/app/", middleware.AuthMiddleware(middleware.AddPermissionsToContext(appRouter)))
+	r.Handle("/app/", auth(appRouter))
 
 	inventoryService := service.NewInventoryService(store)
 	inventoryRouter := router.InitInventoryRouter(inventoryService, tmpl)
-	r.Handle("/inventory/", middleware.AuthMiddleware(middleware.AddPermissionsToContext(inventoryRouter)))
+	r.Handle("/inventory/", auth(inventoryRouter))
 
 	customerService := service.NewCustomerService(store)
 	customerRouter := router.InitCustomerRouter(customerService, tmpl)
-	r.Handle("/customers/", middleware.AuthMiddleware(middleware.AddPermissionsToContext(customerRouter)))
+	r.Handle("/customers/", auth(customerRouter))
 
 	healthCheckRouter := router.InitHealthCheckRouter(service.NewHealthCheckService(store))
 	r.Handle(
 		"/health-checks/",
-		middleware.AuthMiddleware(middleware.AddPermissionsToContext(healthCheckRouter)),
+		auth(healthCheckRouter),
 	)
 
 	saleService := service.NewSaleService(store)
 	saleRouter := router.InitSalesRouter(saleService, tmpl)
-	r.Handle("/sales/", middleware.AuthMiddleware(middleware.AddPermissionsToContext(saleRouter)))
+	r.Handle("/sales/", auth(saleRouter))
 
 	// Initialize WebSocket hub
 	wsHub := websocket.StartHub()
 
 	stockTakingService := service.NewStockTakingService(store)
 	stockTakingRouter := router.InitStockTakingRouter(stockTakingService, tmpl, wsHub)
-	r.Handle("/stock-taking/", middleware.AuthMiddleware(stockTakingRouter))
+	r.Handle("/stock-taking/", auth(stockTakingRouter))
 
-	adminService := service.NewAdminService(store)
+	adminService := service.NewAdminService(store, accessService)
 	adminRouter := router.InitAdminRouter(adminService, tmpl)
-	r.Handle("/admin/", middleware.AuthMiddleware(
+	r.Handle("/admin/", auth(
 		middleware.RequirePermissions(constant.RequireAllPermissions, constant.AdminAccessPermissionKey)(
-			middleware.AddPermissionsToContext(adminRouter),
+			adminRouter,
 		),
 	))
 
@@ -130,7 +134,7 @@ func main() {
 	)
 
 	// /ws skips the stack (Logging's writer cannot hijack the upgrade) but still needs a session.
-	wsRouter := router.InitWebSocketRouter(wsHub)
+	wsRouter := router.InitWebSocketRouter(wsHub, accessService)
 
 	// Apply middleware to main router
 	mainHandler := middlewareStack(r)

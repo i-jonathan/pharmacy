@@ -192,7 +192,7 @@ func Run(db *sqlx.DB) (Summary, error) {
 	store := repository.NewStore(db)
 	inv := service.NewInventoryService(store)
 	saleSvc := service.NewSaleService(store)
-	adminSvc := service.NewAdminService(store)
+	adminSvc := service.NewAdminService(store, nil)
 
 	// Users
 	ids := map[string]int{}

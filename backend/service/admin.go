@@ -13,14 +13,33 @@ import (
 	"pharmacy/model"
 	"pharmacy/repository"
 	"strings"
+
+	"github.com/jmoiron/sqlx"
 )
 
 type adminService struct {
 	repo repository.PharmacyRepository
+	// access is the server's access cache, cleared by every change to who may do what. Nil for
+	// the create-admin command, which runs without a server.
+	access AccessService
 }
 
-func NewAdminService(repo repository.PharmacyRepository) AdminService {
-	return &adminService{repo: repo}
+func NewAdminService(repo repository.PharmacyRepository, access AccessService) AdminService {
+	return &adminService{repo: repo, access: access}
+}
+
+// forget makes the user's next request read their access again.
+func (s *adminService) forget(userID int) {
+	if s.access != nil {
+		s.access.Forget(userID)
+	}
+}
+
+// forgetAll makes every user's next request read their access again: a role's permissions changed.
+func (s *adminService) forgetAll() {
+	if s.access != nil {
+		s.access.ForgetAll()
+	}
 }
 
 func (s *adminService) GetModules(_ context.Context) []types.AdminModuleInfo {
@@ -72,6 +91,7 @@ func (s *adminService) DeletePermission(ctx context.Context, id int) error {
 		log.Println(err)
 		return httperror.ServerError("failed to delete permission", err)
 	}
+	s.forgetAll()
 	return nil
 }
 
@@ -99,6 +119,7 @@ func (s *adminService) AssignPermissionToRole(ctx context.Context, roleID, permi
 		log.Println(err)
 		return httperror.ServerError("failed to assign permission", err)
 	}
+	s.forgetAll()
 	return nil
 }
 
@@ -108,6 +129,7 @@ func (s *adminService) RemovePermissionFromRole(ctx context.Context, roleID, per
 		log.Println(err)
 		return httperror.ServerError("failed to remove permission", err)
 	}
+	s.forgetAll()
 	return nil
 }
 
@@ -135,6 +157,7 @@ func (s *adminService) UpdateUserRole(ctx context.Context, userID, roleID int) e
 		log.Println(err)
 		return httperror.ServerError("failed to update user role", err)
 	}
+	s.forget(userID)
 	return nil
 }
 
@@ -157,11 +180,46 @@ func (s *adminService) ResetUserPassword(ctx context.Context, userID int, newPas
 		return httperror.ServerError("failed to hash password", err)
 	}
 
-	err = s.repo.UpdateUserPassword(ctx, userID, u.Password)
+	// Also ends the user's sessions (updateUserPasswordQuery): a cookie signed in under the old
+	// password stops working.
+	err = s.repo.UpdateUserPassword(ctx, userID, u.Password, ownSession(ctx, userID))
 	if err != nil {
 		log.Println(err)
 		return httperror.ServerError("failed to update password", err)
 	}
+	s.forget(userID)
+	return nil
+}
+
+// ownSession is the caller's own session id when they act on their own account, so a password
+// reset or sign-out-everywhere ends their other sessions but not the one they are using (ASVS
+// 3.3.3); 0 otherwise.
+func ownSession(ctx context.Context, userID int) int64 {
+	if caller, _ := ctx.Value(constant.UserIDKey).(int); caller != userID {
+		return 0
+	}
+	id, _ := ctx.Value(constant.SessionContextKey).(int64)
+	return id
+}
+
+// SignOutUser ends every session of the user on every device (but the admin's own, when it is
+// their account), and records which admin did it.
+func (s *adminService) SignOutUser(ctx context.Context, userID, actorID int) error {
+	err := runInTx(ctx, s.repo, "failed to sign the user out", func(tx *sqlx.Tx) error {
+		found, err := s.repo.EndUserSessionsTx(ctx, tx, userID, ownSession(ctx, userID))
+		if err != nil {
+			return httperror.ServerError("failed to sign the user out", err)
+		}
+		if !found {
+			return httperror.NotFound("user not found", nil)
+		}
+		return appendAudit(ctx, s.repo, tx, actorID, constant.AuditEntityUser, userID,
+			constant.AuditActionSignedOutEverywhere, "", struct{}{})
+	})
+	if err != nil {
+		return err
+	}
+	s.forget(userID)
 	return nil
 }
 

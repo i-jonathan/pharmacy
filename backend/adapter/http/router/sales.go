@@ -15,9 +15,7 @@ func InitSalesRouter(svc service.SaleService, tmpl *template.Template) http.Hand
 	saleMux := http.NewServeMux()
 
 	saleMux.HandleFunc(http.MethodPost+" /", saleController.CreateSale)
-	saleMux.Handle(http.MethodGet+" /filter", middleware.AddPermissionsToContext(
-		http.HandlerFunc(saleController.FilterSales),
-	))
+	saleMux.HandleFunc(http.MethodGet+" /filter", saleController.FilterSales)
 	saleMux.HandleFunc(http.MethodPost+" /{id}/reprint", saleController.ReprintReceipt)
 	// Changing the customer on a saved sale needs customer:manage and customer:view (the customer
 	// is never shown without the second); the service adds the rule for a sale more than 24 hours old.

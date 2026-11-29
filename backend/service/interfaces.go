@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// AccessService keeps the server-side sessions and answers what a signed-in session may do,
+// read fresh rather than from the cookie. Admin changes call Forget or ForgetAll so they apply on
+// the user's next request.
+type AccessService interface {
+	// StartSession records a sign-in and returns the id the session cookie carries.
+	StartSession(ctx context.Context, userID int, expiresAt time.Time) (int64, error)
+	// Access returns found false when the session is ended, expired or not the user's, or the
+	// user no longer exists; err is a failed read.
+	Access(
+		ctx context.Context, userID int, sessionID int64,
+	) (access types.UserAccess, found bool, err error)
+	// EndSession signs out one session: the device it was signed in on.
+	EndSession(ctx context.Context, sessionID int64) error
+	Forget(userID int)
+	ForgetAll()
+}
+
 type UserService interface {
 	AuthenticateUser(ctx context.Context, user *model.User) error
 }
@@ -111,6 +128,8 @@ type AdminService interface {
 	GetUsers(ctx context.Context) ([]types.UserListItem, error)
 	UpdateUserRole(ctx context.Context, userID, roleID int) error
 	ResetUserPassword(ctx context.Context, userID int, newPassword string) error
+	// SignOutUser ends every session of the user, audited under actorID.
+	SignOutUser(ctx context.Context, userID, actorID int) error
 	CreateUser(ctx context.Context, req types.CreateUserRequest, actorID int) (int, error)
 	GetCategories(ctx context.Context) ([]types.CategoryListItem, error)
 	CreateCategory(ctx context.Context, name string) error

@@ -324,11 +324,13 @@ import { csrfFetch } from "../lib/csrf.js";
 import { useRouter } from "vue-router";
 import { useStockFlags } from "../composables/useStockFlags.js";
 import { readError } from "../lib/api.js";
+import { usePermissions } from "../composables/usePermissions.js";
 import { amountOf, underAKobo, priceOptionLabel } from "../lib/money.js";
 
 const API = "";
 
-const permissions = ref(window.__PERMISSIONS__ ?? {});
+// The app-wide permissions, so Continue on the signed-out notice updates these buttons too.
+const { permissions } = usePermissions();
 const canViewReorder = computed(() => permissions.value["reorderlevel:view"]);
 const canEditInventory = computed(() => permissions.value["inventory:edit"]);
 const canAdjustStock = computed(() => permissions.value["stock:adjust"]);

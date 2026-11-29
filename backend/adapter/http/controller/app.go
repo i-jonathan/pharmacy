@@ -5,8 +5,8 @@ import (
 	"github.com/gorilla/csrf"
 	"html/template"
 	"net/http"
-	"pharmacy/config"
 	"pharmacy/internal/constant"
+	"pharmacy/internal/types"
 )
 
 type appController struct {
@@ -23,9 +23,8 @@ func (c *appController) ServeV2(w http.ResponseWriter, r *http.Request) {
 	perms := getPermissionsFromContext(r)
 	userID := getUserIDFromContext(r)
 
-	session := config.LoadSession(r)
-	userName, _ := session.Values[constant.UserNameSessionKey].(string)
-	roleName, _ := session.Values[constant.RoleNameSessionKey].(string)
+	// Read fresh by the auth middleware, so a role change shows on the next page load.
+	access, _ := r.Context().Value(constant.UserAccessKey).(types.UserAccess)
 
 	data := map[string]any{
 		"Title":       "",
@@ -34,8 +33,8 @@ func (c *appController) ServeV2(w http.ResponseWriter, r *http.Request) {
 		"CSRFToken":   csrf.Token(r),
 		"User": map[string]any{
 			"id":       userID,
-			"username": userName,
-			"role":     roleName,
+			"username": access.Username,
+			"role":     access.RoleName,
 		},
 	}
 

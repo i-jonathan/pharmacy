@@ -149,9 +149,9 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const { hasPermission } = usePermissions();
-const canLookup = hasPermission("customer:view");
-const canManage = hasPermission("customer:manage");
-const canCreate = computed(() => props.allowCreate && canManage);
+const canLookup = computed(() => hasPermission("customer:view"));
+const canManage = computed(() => hasPermission("customer:manage"));
+const canCreate = computed(() => props.allowCreate && canManage.value);
 const { confirm } = useConfirm();
 
 const mode = ref("idle"); // idle | search | new
