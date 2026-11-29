@@ -86,8 +86,10 @@ a minute.
   A browser that has the `Secure` cookies from `https://shop` refuses the plain ones from
   `http://shop`, so on that name it can't sign in or save over plain HTTP.
 - Deploying T-024 signs everyone out once: sessions saved before it don't carry their end time. The
-  CSRF key changes too (`pharmacy/csrf/v2`), so each open tab's first save is refused once and
-  retried by the app; nobody needs to do anything.
+  CSRF key changes too (`pharmacy/csrf/v2`). Open app screens are unaffected (they fetch a new
+  token before every save), but a sign-in page that was already open sends the token it loaded
+  with, and refuses the right password as "Invalid username or password" until it is reloaded.
+  **Reload any open sign-in page after deploying.**
 
 ## Known gaps
 
