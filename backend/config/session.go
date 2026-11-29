@@ -47,9 +47,10 @@ func cookieMaxAge(now, expiry time.Time) int {
 
 // RequestIsHTTPS reports whether the browser reached the app over HTTPS: directly over TLS, or
 // through a proxy that says so in X-Forwarded-Proto (see docs/deployment.md). A chain of proxies
-// may send a list, in no agreed order, so any https entry counts: a false yes only gives that
-// client a Secure cookie it won't send back over HTTP, while a false no fails every save's CSRF
-// check.
+// may send a list, in no agreed order, so any https entry counts. A false yes happens only when
+// the client sent the header itself, and breaks only that client: over plain HTTP its browser
+// won't store the Secure cookies and the CSRF check expects an https:// origin, so it can't sign
+// in or save. A false no would refuse every save for everyone behind such a proxy chain.
 func RequestIsHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
