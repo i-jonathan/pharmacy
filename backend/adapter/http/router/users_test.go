@@ -16,7 +16,7 @@ import (
 var errorPage = template.Must(template.New("").Parse(`{{define "error.html"}}{{.Message}}{{end}}`))
 
 func TestPublicRegistrationIsGone(t *testing.T) {
-	handler := InitUserRouter(nil, errorPage)
+	handler := InitUserRouter(nil, nil, errorPage)
 	req := httptest.NewRequest(
 		http.MethodPost, "/user/register", strings.NewReader("username=x&password=y"),
 	)
@@ -33,10 +33,16 @@ func TestPublicRegistrationIsGone(t *testing.T) {
 // fakeAdminService captures the create-user call; everything else is unused here.
 type fakeAdminService struct {
 	service.AdminService
-	got      types.CreateUserRequest
-	actorID  int
-	resetFor int
-	resetTo  string
+	got       types.CreateUserRequest
+	actorID   int
+	resetFor  int
+	resetTo   string
+	signedOut int
+}
+
+func (f *fakeAdminService) SignOutUser(_ context.Context, userID, actorID int) error {
+	f.signedOut, f.actorID = userID, actorID
+	return nil
 }
 
 func (f *fakeAdminService) CreateUser(
@@ -134,5 +140,43 @@ func TestRecoveryCannotBeSetOverTheWeb(t *testing.T) {
 
 	if svc.got.Recovery {
 		t.Fatal("the recovery marker must only come from create-admin")
+	}
+}
+
+func TestAdminSignOutUserPassesTheUserAndActor(t *testing.T) {
+	svc := &fakeAdminService{}
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/users/5/sign-out", nil)
+	req = req.WithContext(context.WithValue(req.Context(), constant.UserIDKey, 1))
+	rec := httptest.NewRecorder()
+	InitAdminRouter(svc, errorPage).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || svc.signedOut != 5 || svc.actorID != 1 {
+		t.Fatalf("want user 5 signed out by 1 (204), got %d: %d by %d",
+			rec.Code, svc.signedOut, svc.actorID)
+	}
+}
+
+// The app's signed-out notice asks who is signed in now, to carry on or reload as someone else.
+func TestMeAnswersTheSignedInUserAndPermissions(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req = req.WithContext(context.WithValue(req.Context(), constant.UserAccessKey, types.UserAccess{
+		UserID: 7, Username: "ada", RoleName: "Cashier",
+		Permissions: map[string]bool{"stock:flag": true},
+	}))
+	rec := httptest.NewRecorder()
+	InitDashboardRouter(nil).ServeHTTP(rec, req)
+	var got struct {
+		User struct {
+			ID       int    `json:"id"`
+			Username string `json:"username"`
+			Role     string `json:"role"`
+		} `json:"user"`
+		Permissions map[string]bool `json:"permissions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("want 200 JSON, got %d %s", rec.Code, rec.Body.String())
+	}
+	if got.User.ID != 7 || got.User.Username != "ada" || got.User.Role != "Cashier" ||
+		!got.Permissions["stock:flag"] {
+		t.Fatalf("unexpected answer %+v", got)
 	}
 }

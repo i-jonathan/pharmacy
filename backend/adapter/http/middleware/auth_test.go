@@ -1,17 +1,20 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"pharmacy/config"
 	"pharmacy/internal/constant"
+	"pharmacy/internal/types"
 	"strings"
 	"testing"
 )
 
 func TestAuthMiddlewareWithoutASession(t *testing.T) {
 	reached := false
-	h := AuthMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	h := Auth(cashier())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		reached = true
 	}))
 
@@ -78,8 +81,37 @@ func TestCSRFRefusalOfAnAPICallCarriesItsCode(t *testing.T) {
 	}
 }
 
-// sessionCookie signs in user 7 with perms at the session clock's now and returns the cookie.
-func sessionCookie(t *testing.T, perms string, start bool) *http.Cookie {
+// fakeAccess serves user 7's access for the open sessions, or a failure.
+type fakeAccess struct {
+	access types.UserAccess
+	open   map[int64]bool
+	err    error
+}
+
+func (f *fakeAccess) Access(
+	_ context.Context, userID int, sessionID int64,
+) (types.UserAccess, bool, error) {
+	if f.err != nil {
+		return types.UserAccess{}, false, f.err
+	}
+	return f.access, f.open[sessionID] && userID == f.access.UserID, nil
+}
+
+// cashier is user 7 with session 1 open.
+func cashier(perms ...string) *fakeAccess {
+	p := map[string]bool{}
+	for _, k := range perms {
+		p[k] = true
+	}
+	return &fakeAccess{
+		access: types.UserAccess{UserID: 7, Username: "ada", RoleName: "Cashier", Permissions: p},
+		open:   map[int64]bool{1: true},
+	}
+}
+
+// sessionCookie signs in user 7 with server-side session id (nil: a cookie from before sessions
+// were stored on the server) at the session clock's now and returns the cookie.
+func sessionCookie(t *testing.T, id any, start bool) *http.Cookie {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, "http://shop.test/", nil)
 	s := config.LoadSession(r)
@@ -87,7 +119,9 @@ func sessionCookie(t *testing.T, perms string, start bool) *http.Cookie {
 		config.StartSession(s)
 	}
 	s.Values[constant.UserSessionKey] = 7
-	s.Values[constant.PermissionsSessionKey] = perms
+	if id != nil {
+		s.Values[constant.SessionIDKey] = id
+	}
 	rec := httptest.NewRecorder()
 	if err := s.Save(r, rec); err != nil {
 		t.Fatal(err)
@@ -95,51 +129,148 @@ func sessionCookie(t *testing.T, perms string, start bool) *http.Cookie {
 	return rec.Result().Cookies()[0]
 }
 
-func TestEndedSessionIsSignedOut(t *testing.T) {
-	ended := sessionCookie(t, `{"stock:adjust":true}`, false) // saved before T-024: no stored end
+// call sends an API call (or, with page, a page load) with cookie through Auth on access and
+// RequirePermissions for perm (none when ""), returning the response and whether the handler ran.
+func call(
+	t *testing.T, access AccessSource, cookie *http.Cookie, perm string, page bool,
+) (*httptest.ResponseRecorder, bool) {
+	t.Helper()
 	reached := false
-	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
-
-	api := httptest.NewRequest(http.MethodPost, "/inventory/stock-adjustments", nil)
-	api.AddCookie(ended)
+	var next http.Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		reached = true
+	})
+	if perm != "" {
+		next = RequirePermissions(constant.RequireAllPermissions, perm)(next)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/inventory/stock-adjustments", nil)
+	if page {
+		r = httptest.NewRequest(http.MethodGet, "/app/sales", nil)
+		r.Header.Set("Accept", "text/html")
+	}
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
 	rec := httptest.NewRecorder()
-	AuthMiddleware(next).ServeHTTP(rec, api)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("an ended session should get 401, got %d", rec.Code)
-	}
+	Auth(access)(next).ServeHTTP(rec, r)
+	return rec, reached
+}
 
-	page := httptest.NewRequest(http.MethodGet, "/app/sales", nil)
-	page.Header.Set("Accept", "text/html")
-	page.AddCookie(ended)
-	rec = httptest.NewRecorder()
-	AuthMiddleware(next).ServeHTTP(rec, page)
-	if rec.Code != http.StatusSeeOther {
+func TestEndedSessionIsSignedOut(t *testing.T) {
+	ended := sessionCookie(t, int64(1), false) // saved before T-024: no stored end
+	access := cashier("stock:adjust")
+
+	if rec, reached := call(t, access, ended, "stock:adjust", false); rec.Code !=
+		http.StatusUnauthorized || reached {
+		t.Fatalf("an ended session should get 401, got %d (handler ran: %v)", rec.Code, reached)
+	}
+	if rec, _ := call(t, access, ended, "", true); rec.Code != http.StatusSeeOther {
 		t.Fatalf("a page load with an ended session should go to sign in, got %d", rec.Code)
-	}
-
-	perm := httptest.NewRequest(http.MethodPost, "/inventory/stock-adjustments", nil)
-	perm.AddCookie(ended)
-	rec = httptest.NewRecorder()
-	RequirePermissions(constant.RequireAllPermissions, "stock:adjust")(next).ServeHTTP(rec, perm)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("an ended session's permissions must not count, got %d", rec.Code)
-	}
-	if reached {
-		t.Fatal("the handler must not run for an ended session")
 	}
 }
 
 func TestLiveSessionStillPasses(t *testing.T) {
-	live := sessionCookie(t, `{"stock:adjust":true}`, true)
-	reached := 0
-	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached++ })
-	h := AuthMiddleware(RequirePermissions(constant.RequireAllPermissions, "stock:adjust")(next))
-	r := httptest.NewRequest(http.MethodPost, "/inventory/stock-adjustments", nil)
-	r.AddCookie(live)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
-	if reached != 1 {
+	if rec, reached := call(t, cashier("stock:adjust"), sessionCookie(t, int64(1), true),
+		"stock:adjust", false); !reached {
 		t.Fatalf("a live session with the permission should pass, got %d", rec.Code)
+	}
+}
+
+// A cookie from before sessions were kept on the server has no session id: there is nothing to
+// end it with, so it is signed out (once, at the deploy).
+func TestCookieWithoutASessionIDIsSignedOut(t *testing.T) {
+	if rec, reached := call(t, cashier(), sessionCookie(t, nil, true), "", false); rec.Code !=
+		http.StatusUnauthorized || reached {
+		t.Fatalf("a cookie without a session id should get 401, got %d", rec.Code)
+	}
+}
+
+// Permissions come from the access service, not the cookie, so taking one away applies on the
+// user's next request, and giving one applies without signing in again.
+func TestPermissionChangesApplyOnTheNextRequest(t *testing.T) {
+	cookie := sessionCookie(t, int64(1), true)
+	access := cashier("stock:adjust")
+	if _, reached := call(t, access, cookie, "stock:adjust", false); !reached {
+		t.Fatal("the cashier has the permission at first")
+	}
+
+	delete(access.access.Permissions, "stock:adjust")
+	rec, reached := call(t, access, cookie, "stock:adjust", false)
+	if reached || rec.Code != http.StatusForbidden {
+		t.Fatalf("a removed permission must be refused at once, got %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "sign in again") {
+		t.Fatalf("signing in again no longer changes anything: %s", rec.Body.String())
+	}
+
+	access.access.Permissions["stock:adjust"] = true
+	if _, reached := call(t, access, cookie, "stock:adjust", false); !reached {
+		t.Fatal("a given permission must work without signing in again")
+	}
+}
+
+// Signing out, an admin's sign-out-everywhere or a password reset ends the session on the server;
+// its cookie, and any copy of it, is then signed out.
+func TestCookieOfAnEndedSessionIsSignedOut(t *testing.T) {
+	cookie := sessionCookie(t, int64(1), true)
+	ended := cashier()
+	delete(ended.open, 1)
+	if rec, reached := call(t, ended, cookie, "", false); rec.Code != http.StatusUnauthorized ||
+		reached {
+		t.Fatalf("an ended session should get 401, got %d", rec.Code)
+	}
+
+	rec, reached := call(t, ended, cookie, "", true)
+	if rec.Code != http.StatusSeeOther || reached {
+		t.Fatalf("a page load of an ended session should go to sign in, got %d", rec.Code)
+	}
+	// The redirect remembers the page, and must not keep the old user signed in while doing so.
+	login := httptest.NewRequest(http.MethodPost, "/user/login", nil)
+	for _, c := range rec.Result().Cookies() {
+		login.AddCookie(c)
+	}
+	s := config.LoadSession(login)
+	if s.Values[constant.UserSessionKey] != nil || s.Values["next"] != "/app/sales" {
+		t.Fatalf("want a signed-out session remembering /app/sales, got %v", s.Values)
+	}
+}
+
+func TestDeletedUserIsSignedOut(t *testing.T) {
+	gone := &fakeAccess{open: map[int64]bool{}}
+	if rec, reached := call(t, gone, sessionCookie(t, int64(1), true), "", false); rec.Code !=
+		http.StatusUnauthorized || reached {
+		t.Fatalf("a user who no longer exists should get 401, got %d", rec.Code)
+	}
+}
+
+// A database that can't be reached is not a reason to sign everyone out.
+func TestFailedAccessReadIsNotASignOut(t *testing.T) {
+	down := &fakeAccess{err: errors.New("connection refused")}
+	rec, reached := call(t, down, sessionCookie(t, int64(1), true), "", false)
+	if rec.Code != http.StatusServiceUnavailable || reached {
+		t.Fatalf("a failed access read should get 503, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("an API call should get JSON, got %q", rec.Header().Get("Content-Type"))
+	}
+}
+
+// The handler sees the user's id, permissions and names in the request context.
+func TestAuthPutsTheAccessInTheContext(t *testing.T) {
+	var got types.UserAccess
+	var perms map[string]bool
+	var id int
+	h := Auth(cashier("sale:oversell"))(http.HandlerFunc(func(_ http.ResponseWriter,
+		r *http.Request) {
+		got, _ = r.Context().Value(constant.UserAccessKey).(types.UserAccess)
+		perms, _ = r.Context().Value(constant.PermissionsSessionKey).(map[string]bool)
+		id, _ = r.Context().Value(constant.UserIDKey).(int)
+	}))
+	r := httptest.NewRequest(http.MethodGet, "/api/permissions/me", nil)
+	r.AddCookie(sessionCookie(t, int64(1), true))
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if id != 7 || !perms["sale:oversell"] || got.RoleName != "Cashier" || got.Username != "ada" {
+		t.Fatalf("want user 7's access in the context, got id %d perms %v access %+v",
+			id, perms, got)
 	}
 }
 
@@ -148,7 +279,7 @@ func TestSignedOutRedirectRemembersThePage(t *testing.T) {
 	page := httptest.NewRequest(http.MethodGet, "/app/sales/history", nil)
 	page.Header.Set("Accept", "text/html")
 	rec := httptest.NewRecorder()
-	AuthMiddleware(http.NotFoundHandler()).ServeHTTP(rec, page)
+	Auth(cashier())(http.NotFoundHandler()).ServeHTTP(rec, page)
 
 	login := httptest.NewRequest(http.MethodPost, "/user/login", nil)
 	for _, c := range rec.Result().Cookies() {

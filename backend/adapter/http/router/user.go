@@ -8,13 +8,15 @@ import (
 	"pharmacy/service"
 )
 
-func InitUserRouter(svc service.UserService, tmpl *template.Template) http.Handler {
-	userController := controller.NewUserController(svc, tmpl)
+func InitUserRouter(
+	svc service.UserService, sessions controller.Sessions, tmpl *template.Template,
+) http.Handler {
+	userController := controller.NewUserController(svc, sessions, tmpl)
 	userMux := http.NewServeMux()
 
 	userMux.HandleFunc(http.MethodGet+" /login", userController.GetLoginPage)
 	userMux.HandleFunc(http.MethodPost+" /login", userController.HandleLogin)
-	// Not behind AuthMiddleware: sign-out copes with any cookie, and sending an ended session to
+	// Not behind middleware.Auth: sign-out copes with any cookie, and sending an ended session to
 	// sign in would remember /user/logout as the page to return to.
 	userMux.HandleFunc("/logout", userController.LogoutHandler)
 

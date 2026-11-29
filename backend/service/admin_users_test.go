@@ -60,7 +60,9 @@ func (r *fakeUserRepo) FetchUsernameByID(_ context.Context, userID int) (string,
 	return name, nil
 }
 
-func (r *fakeUserRepo) UpdateUserPassword(_ context.Context, userID int, hashed string) error {
+func (r *fakeUserRepo) UpdateUserPassword(
+	_ context.Context, userID int, hashed string, _ int64,
+) error {
 	if r.passwords == nil {
 		r.passwords = map[int]string{}
 	}
@@ -99,7 +101,7 @@ func TestCreateUserRejectsInvalidInput(t *testing.T) {
 			req := validUser()
 			change(&req)
 
-			_, err := NewAdminService(repo).CreateUser(context.Background(), req, 7)
+			_, err := NewAdminService(repo, nil).CreateUser(context.Background(), req, 7)
 
 			requireHTTPStatus(t, err, http.StatusBadRequest)
 			if len(repo.inserted) != 0 || repo.commits != 0 {
@@ -113,7 +115,7 @@ func TestCreateUserRejectsInvalidInput(t *testing.T) {
 func TestCreateUserSavesAHashedPasswordAndAudits(t *testing.T) {
 	repo := newUserRepo()
 
-	id, err := NewAdminService(repo).CreateUser(context.Background(), validUser(), 7)
+	id, err := NewAdminService(repo, nil).CreateUser(context.Background(), validUser(), 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +155,7 @@ func TestCreateUserReportsATakenUsernameAsConflict(t *testing.T) {
 	repo := newUserRepo()
 	repo.insertErr = repository.ErrUsernameTaken
 
-	_, err := NewAdminService(repo).CreateUser(context.Background(), validUser(), 7)
+	_, err := NewAdminService(repo, nil).CreateUser(context.Background(), validUser(), 7)
 
 	requireHTTPStatus(t, err, http.StatusConflict)
 	if repo.commits != 0 {
@@ -165,7 +167,7 @@ func TestCreateUserDoesNotCallADatabaseFailureADuplicate(t *testing.T) {
 	repo := newUserRepo()
 	repo.insertErr = errors.New("connection reset")
 
-	_, err := NewAdminService(repo).CreateUser(context.Background(), validUser(), 7)
+	_, err := NewAdminService(repo, nil).CreateUser(context.Background(), validUser(), 7)
 
 	requireHTTPStatus(t, err, http.StatusInternalServerError)
 	if repo.commits != 0 {
@@ -175,7 +177,7 @@ func TestCreateUserDoesNotCallADatabaseFailureADuplicate(t *testing.T) {
 
 func TestResetUserPasswordNeedsTenCharacters(t *testing.T) {
 	repo := newUserRepo()
-	svc := NewAdminService(repo)
+	svc := NewAdminService(repo, nil)
 
 	err := svc.ResetUserPassword(context.Background(), 5, "nine char")
 	requireHTTPStatus(t, err, http.StatusBadRequest)
@@ -192,7 +194,7 @@ func TestCreateUserFromTheCommandLineHasNoActor(t *testing.T) {
 	repo := newUserRepo()
 
 	if _, err := NewAdminService(
-		repo,
+		repo, nil,
 	).CreateUser(context.Background(), validUser(), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +204,7 @@ func TestCreateUserFromTheCommandLineHasNoActor(t *testing.T) {
 
 	repo = newUserRepo()
 	if _, err := NewAdminService(
-		repo,
+		repo, nil,
 	).CreateUser(context.Background(), validUser(), 7); err != nil {
 		t.Fatal(err)
 	}
@@ -213,14 +215,14 @@ func TestCreateUserFromTheCommandLineHasNoActor(t *testing.T) {
 
 func TestResetUserPasswordRefusesOneContainingTheUsername(t *testing.T) {
 	err := NewAdminService(
-		newUserRepo(),
+		newUserRepo(), nil,
 	).ResetUserPassword(context.Background(), 5, "Ada_Cashier2025")
 	requireHTTPStatus(t, err, http.StatusBadRequest)
 }
 
 func TestResetUserPasswordOfAnUnknownUserIsNotFound(t *testing.T) {
 	err := NewAdminService(
-		newUserRepo(),
+		newUserRepo(), nil,
 	).ResetUserPassword(context.Background(), 99, "calm river 47")
 	requireHTTPStatus(t, err, http.StatusNotFound)
 }
@@ -228,7 +230,7 @@ func TestResetUserPasswordOfAnUnknownUserIsNotFound(t *testing.T) {
 func TestResetUserPasswordKeepsSpacesSoItCanBeTypedBack(t *testing.T) {
 	repo := newUserRepo()
 
-	err := NewAdminService(repo).ResetUserPassword(context.Background(), 5, "  calm river 47 ")
+	err := NewAdminService(repo, nil).ResetUserPassword(context.Background(), 5, "  calm river 47 ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +243,7 @@ func TestResetUserPasswordKeepsSpacesSoItCanBeTypedBack(t *testing.T) {
 func TestCreateUserRefusesANegativeActor(t *testing.T) {
 	repo := newUserRepo()
 
-	_, err := NewAdminService(repo).CreateUser(context.Background(), validUser(), -1)
+	_, err := NewAdminService(repo, nil).CreateUser(context.Background(), validUser(), -1)
 
 	requireHTTPStatus(t, err, http.StatusBadRequest)
 	if len(repo.inserted) != 0 {
@@ -254,7 +256,7 @@ func TestRecoveryAdminIsMarkedInTheAudit(t *testing.T) {
 	req := validUser()
 	req.Recovery = true
 
-	if _, err := NewAdminService(repo).CreateUser(context.Background(), req, 0); err != nil {
+	if _, err := NewAdminService(repo, nil).CreateUser(context.Background(), req, 0); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(repo.audit[0].Details), `"recovery":true`) {

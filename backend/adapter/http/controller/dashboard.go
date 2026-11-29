@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"pharmacy/adapter/http/helper"
 	"pharmacy/httperror"
 	"pharmacy/internal/constant"
+	"pharmacy/internal/types"
 	"pharmacy/service"
 	"time"
 )
@@ -71,4 +73,20 @@ func (c *dashboardController) GetMyPermissions(w http.ResponseWriter, r *http.Re
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(perms)
+}
+
+// GetMe answers who is signed in and what they may do, read fresh by the auth middleware: the
+// app's signed-out notice uses it to carry on as the same user, or reload as a different one.
+func (c *dashboardController) GetMe(w http.ResponseWriter, r *http.Request) {
+	access, _ := r.Context().Value(constant.UserAccessKey).(types.UserAccess)
+	perms := access.Permissions
+	if perms == nil {
+		perms = map[string]bool{}
+	}
+	helper.JSONResponse(w, http.StatusOK, map[string]any{
+		"user": map[string]any{
+			"id": access.UserID, "username": access.Username, "role": access.RoleName,
+		},
+		"permissions": perms,
+	})
 }

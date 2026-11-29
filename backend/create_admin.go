@@ -89,7 +89,8 @@ func runCreateAdmin(args []string) int {
 		return 1
 	}
 	id, err := createAdmin(
-		context.Background(), service.NewAdminService(store), store, name, password, recovering,
+		context.Background(), service.NewAdminService(store, nil), store, name, password,
+		recovering,
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create-admin: %s\n", userMessage(err))

@@ -1,11 +1,13 @@
 package router
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"pharmacy/adapter/websocket"
 	"pharmacy/config"
 	"pharmacy/internal/constant"
+	"pharmacy/internal/types"
 	"strings"
 	"testing"
 	"time"
@@ -21,11 +23,19 @@ func signedInCookie(t *testing.T) string {
 	session := config.LoadSession(req)
 	config.StartSession(session)
 	session.Values[constant.UserSessionKey] = 7
+	session.Values[constant.SessionIDKey] = int64(1)
 	if err := session.Save(req, rec); err != nil {
 		t.Fatal(err)
 	}
 	c := rec.Result().Cookies()[0]
 	return c.Name + "=" + c.Value
+}
+
+// userSeven is the access service for a server whose only user is 7, with session 1 open.
+type userSeven struct{}
+
+func (userSeven) Access(_ context.Context, id int, sid int64) (types.UserAccess, bool, error) {
+	return types.UserAccess{UserID: id, Permissions: map[string]bool{}}, id == 7 && sid == 1, nil
 }
 
 // dialLiveCount opens the stock-taking socket the way the browser does, returning the
@@ -76,7 +86,7 @@ func dial(t *testing.T, srv *httptest.Server, query, host, cookie, origin string
 func liveCountServer(t *testing.T) (*httptest.Server, *websocket.Hub) {
 	t.Helper()
 	hub := websocket.StartHub()
-	srv := httptest.NewServer(InitWebSocketRouter(hub))
+	srv := httptest.NewServer(InitWebSocketRouter(hub, userSeven{}))
 	t.Cleanup(srv.Close)
 	return srv, hub
 }

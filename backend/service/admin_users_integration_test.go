@@ -17,7 +17,7 @@ import (
 func TestCreateUserAgainstTheDatabase(t *testing.T) {
 	db := testdb.New(t, 0)
 	store := repository.NewStore(db)
-	svc := service.NewAdminService(store)
+	svc := service.NewAdminService(store, nil)
 	ctx := context.Background()
 
 	var cashier, admin int

@@ -17,9 +17,7 @@ func InitStockTakingRouter(svc service.StockTakingService, tmpl *template.Templa
 
 	stockTakingMux.HandleFunc(http.MethodGet+" /api/list", stockTakingController.ListStockTakings)
 	stockTakingMux.HandleFunc(http.MethodPost+" /api/create", stockTakingController.CreateStockTaking)
-	stockTakingMux.Handle(http.MethodGet+" /api/{id}", middleware.AddPermissionsToContext(
-		http.HandlerFunc(stockTakingController.FetchStockTaking),
-	))
+	stockTakingMux.HandleFunc(http.MethodGet+" /api/{id}", stockTakingController.FetchStockTaking)
 	stockTakingMux.Handle(
 		http.MethodPost+" /api/{id}", middleware.RequirePermissions(
 			constant.RequireAllPermissions, constant.CompleteStockTakingPermissionKey,

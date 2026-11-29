@@ -27,6 +27,7 @@ func InitAdminRouter(svc service.AdminService, tmpl *template.Template) http.Han
 	mux.HandleFunc("POST /api/users", ctrl.CreateUser)
 	mux.HandleFunc("POST /api/users/{id}/role", ctrl.UpdateUserRole)
 	mux.HandleFunc("POST /api/users/{id}/reset-password", ctrl.ResetUserPassword)
+	mux.HandleFunc("POST /api/users/{id}/sign-out", ctrl.SignOutUser)
 
 	mux.HandleFunc("GET /api/categories", ctrl.ListCategories)
 	mux.HandleFunc("POST /api/categories", ctrl.CreateCategory)

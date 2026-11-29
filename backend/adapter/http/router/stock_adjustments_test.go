@@ -2,10 +2,8 @@ package router
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"pharmacy/config"
 	"pharmacy/internal/constant"
 	"pharmacy/internal/types"
 	"pharmacy/service"
@@ -55,27 +53,17 @@ func (f *fakeStockService) DismissStockFlag(
 	return nil
 }
 
-// withSession signs a session cookie carrying the permissions, as the login handler does, and
-// puts the user id in the request context, as the auth middleware does.
+// withSession puts user 7 and the permissions in the request context, as the auth middleware
+// does after reading them fresh.
 func withSession(t *testing.T, req *http.Request, perms ...string) *http.Request {
 	t.Helper()
 	granted := map[string]bool{}
 	for _, p := range perms {
 		granted[p] = true
 	}
-	body, _ := json.Marshal(granted)
-	signIn := httptest.NewRequest(http.MethodGet, "/", nil)
-	rec := httptest.NewRecorder()
-	session := config.LoadSession(signIn)
-	config.StartSession(session)
-	session.Values["permissions"] = string(body)
-	if err := session.Save(signIn, rec); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range rec.Result().Cookies() {
-		req.AddCookie(c)
-	}
-	return req.WithContext(context.WithValue(req.Context(), constant.UserIDKey, 7))
+	ctx := context.WithValue(req.Context(), constant.UserIDKey, 7)
+	ctx = context.WithValue(ctx, constant.PermissionsSessionKey, granted)
+	return req.WithContext(ctx)
 }
 
 func serve(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
