@@ -86,6 +86,13 @@ Known limit with (a): if the dispensary is counted at 10:00, a sale happens, and
 - A line on the counting screen: count both places together, and recount rather than correct an old number after sales.
 - Not in this PR: the expiry sent on every save (T-158).
 
+### Added after the third review (owner approved 2026-12-02)
+- A save sends only the counts the user changed on that row, so a page that hasn't seen someone else's count can't clear it.
+- A completion from anywhere (live update, a refused save, Complete, a refresh) cancels waiting saves, reloads once and marks every lost count.
+- Complete first sends every waiting save and waits for those on their way; a refused one stops it.
+- Live updates and refreshes skip rows with typing or a save on its way. Leaving a count sends its waiting saves.
+- The save replies with the saved row, so System and Var are right without the live connection.
+
 ## Steps
 1. `calculateStockDifference` skips items with no counts. Unit test in `service/helpers_test.go` (or the existing helpers test file).
 2. Repository Tx methods plus `*int` counts on the model. Covered through the integration tests below.

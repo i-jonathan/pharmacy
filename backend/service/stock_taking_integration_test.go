@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -391,4 +392,26 @@ func TestARowWithoutACountShowsTodaysStock(t *testing.T) {
 		}
 	}
 	t.Fatal("product missing from the items")
+}
+
+// A save that leaves the counts out (a note edited on a page that hasn't seen someone else's count)
+// keeps the stored counts.
+func TestASaveWithoutCountsKeepsSomeoneElsesCount(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 20)
+	st.mustSave(t, pid, intp(10), intp(4), "")
+
+	var body types.StockTakingItemCount
+	if err := json.Unmarshal([]byte(`{"notes": "top shelf", "updated_expiry": null}`),
+		&body); err != nil {
+		t.Fatal(err)
+	}
+	body.StockTakingID, body.ProductID, body.UpdatedByID = st.id, pid, st.uid
+	if err := st.takes.UpdateStockTakingItemCount(st.ctx, body); err != nil {
+		t.Fatal(err)
+	}
+	if n := st.count(t, `SELECT COUNT(*) FROM stock_taking_item WHERE product_id = $1
+		AND dispensary_count = 10 AND store_count = 4 AND notes = 'top shelf'`, pid); n != 1 {
+		t.Fatal("a save without counts changed the stored counts")
+	}
 }

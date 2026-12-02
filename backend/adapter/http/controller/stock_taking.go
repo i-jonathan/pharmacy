@@ -211,12 +211,15 @@ func (c *stockTakingController) UpdateStockTakingItemCount(w http.ResponseWriter
 		return
 	}
 
-	// Broadcast the updated item to WebSocket clients
+	// Broadcast the saved row to WebSocket clients, and return it so this page has the new
+	// System figure even when its own live connection is down.
+	var saved *types.StockTakingItemData
 	items, err := c.service.FetchStockTakingItems(r.Context(), id)
 	if err == nil {
-		for _, item := range items {
-			if item.ProductID == productID {
-				c.wsHub.BroadcastStockItemUpdate(id, item)
+		for i := range items {
+			if items[i].ProductID == productID {
+				saved = &items[i]
+				c.wsHub.BroadcastStockItemUpdate(id, *saved)
 				break
 			}
 		}
@@ -224,6 +227,7 @@ func (c *stockTakingController) UpdateStockTakingItemCount(w http.ResponseWriter
 
 	helper.JSONResponse(w, http.StatusOK, map[string]any{
 		"status": "Updated",
+		"item":   saved,
 	})
 }
 

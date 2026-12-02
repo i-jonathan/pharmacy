@@ -187,7 +187,7 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.dispensary_count"
-                      @input="row.dispensary_count = countFromInput($event.target.value); row._dispEntered = true; queueUpdate(row)"
+                      @input="row.dispensary_count = countFromInput($event.target.value); row._dispEntered = true; markDirty(row, 'dispensary_count'); queueUpdate(row)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.dispensary_count !== row.snapshot_quantity }"
@@ -198,7 +198,7 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.store_count"
-                      @input="row.store_count = countFromInput($event.target.value); queueUpdate(row)"
+                      @input="row.store_count = countFromInput($event.target.value); markDirty(row, 'store_count'); queueUpdate(row)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.store_count !== row.snapshot_quantity }"
@@ -332,6 +332,12 @@ const liveProblem = ref("");
 // Loading this count's address sends a signed-out browser to sign in and back to the count.
 const signInHref = computed(() => `/app/stock-taking/${countingId.value}`);
 let updateTimers = new Map();
+// Saves on their way to the server, by product id (each resolves to true when saved).
+const inFlight = new Map();
+// Products whose count was lost because the stock taking was completed first; marked after the
+// one reload that follows a completion.
+const lostSaves = new Set();
+let completionReload = null;
 let timeAgoTimer = null;
 const timeTick = ref(0);
 
@@ -490,7 +496,19 @@ function openStockTaking(id) {
   loadStockTaking(id);
 }
 
+// Saves still waiting are sent now (to this stock taking) rather than dropped, so a count typed
+// just before leaving the page or the count is kept.
+function flushWaitingSaves() {
+  for (const [pid, timer] of updateTimers) {
+    clearTimeout(timer);
+    const row = rawItems.find(i => i.product_id === pid);
+    if (row) sendUpdate(row);
+  }
+  updateTimers.clear();
+}
+
 function closeStockTaking() {
+  flushWaitingSaves();
   view.value = VIEW_DASHBOARD;
   countingId.value = 0;
   countingName.value = "";
@@ -503,6 +521,7 @@ function closeStockTaking() {
   liveProblem.value = "";
   reconnectDelay = 3000;
   failedConnects = 0;
+  lostSaves.clear();
   connectedOnce = false;
 }
 
@@ -559,47 +578,105 @@ function countFromInput(value) {
   return value === "" ? null : Math.max(0, num(value));
 }
 
+// A row remembers which counts the user changed since its last save, and a save sends only
+// those: a count left out keeps what the server has, so a page that hasn't seen someone else's
+// count can't clear it (an emptied box is sent as null, which clears it).
+function markDirty(row, field) {
+  if (!row._dirty) row._dirty = new Set();
+  row._dirty.add(field);
+}
+
+// A save, a save on its way, or changed counts not yet sent: live updates must not overwrite it.
+function isPending(row) {
+  return updateTimers.has(row.product_id) || inFlight.has(row.product_id) || row._dirty?.size > 0;
+}
+
 // A count the server refused stays on the row with the reason and a Retry; it is not marked as
-// saved (once the stock taking is completed, the page reloads what was saved instead). Both
-// counts are always sent: null clears one.
-async function sendUpdate(item) {
+// saved. Returns true when saved.
+function sendUpdate(item) {
+  const pid = item.product_id;
+  const request = saveRow(item, countingId.value);
+  inFlight.set(pid, request);
+  request.finally(() => {
+    if (inFlight.get(pid) === request) inFlight.delete(pid);
+  });
+  return request;
+}
+
+async function saveRow(item, stockTakingId) {
+  const dirty = item._dirty || new Set();
+  item._dirty = new Set(); // counts typed from now on belong to the next save
+  const body = {
+    updated_expiry: item._expiry ? item._expiry.split("T")[0] || item._expiry.slice(0, 10) : null,
+    notes: item.notes || "",
+  };
+  for (const field of dirty) body[field] = item[field] ?? null;
+  const unsent = () => { for (const field of dirty) item._dirty.add(field); };
   try {
-    const res = await csrfFetch(`${API}/stock-taking/api/${countingId.value}/item/${item.product_id}`, {
+    const res = await csrfFetch(`${API}/stock-taking/api/${stockTakingId}/item/${item.product_id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dispensary_count: item.dispensary_count ?? null,
-        store_count: item.store_count ?? null,
-        updated_expiry: item._expiry ? item._expiry.split("T")[0] || item._expiry.slice(0, 10) : null,
-        notes: item.notes || "",
-      }),
+      body: JSON.stringify(body),
     });
     if (!res.ok) {
       const { message, code } = await readError(res, "Couldn't save this count");
+      unsent();
       if (code === "not_in_progress") {
-        // Completed elsewhere: show what was saved, not this unsaved value, and say so on the row.
-        markCompleted();
-        await loadStockTaking(countingId.value);
-        const row = rawItems.find(i => i.product_id === item.product_id);
-        if (row) row._saveError = "Not saved: the stock taking was completed before this count was saved.";
-        displayItems.value = displayItems.value.slice();
-        return;
+        // Completed elsewhere: the page reloads what was saved and marks this row.
+        lostSaves.add(item.product_id);
+        handleCompleted();
+        return false;
       }
       item._saveError = res.status === 401
         ? "Not saved: you were signed out. Sign in, then retry."
         : `Not saved: ${message}`;
-    } else {
-      item._saveError = "";
-      // Optimistically set last_updated so the time-ago text updates immediately
-      // rather than waiting for the WebSocket echo.
-      item.last_updated_at = new Date().toISOString();
-      item._timeAgoStr = timeAgo(item.last_updated_at);
+      displayItems.value = displayItems.value.slice();
+      return false;
     }
+    const data = await res.json().catch(() => ({}));
+    item._saveError = "";
+    // The saved row carries the new System figure (the snapshot is retaken when a count changes);
+    // more typing since this save went out keeps what was typed.
+    if (data.item && !updateTimers.has(item.product_id) && !(item._dirty.size > 0)) {
+      Object.assign(item, data.item);
+    }
+    // Optimistically set last_updated so the time-ago text updates immediately
+    // rather than waiting for the WebSocket echo.
+    item.last_updated_at = new Date().toISOString();
+    rebuildItems();
+    return true;
   } catch (e) {
     console.error("Update error:", e);
+    unsent();
     item._saveError = "Not saved: check the connection, then retry.";
+    displayItems.value = displayItems.value.slice();
+    return false;
   }
-  // Trigger re-render
+}
+
+// The stock taking was completed (here, elsewhere, or found on a refresh): saves still waiting
+// are lost, so they are cancelled and marked; then the page reloads once to show what was saved.
+function handleCompleted() {
+  for (const [pid, timer] of updateTimers) {
+    clearTimeout(timer);
+    lostSaves.add(pid);
+  }
+  updateTimers.clear();
+  markCompleted();
+  if (!completionReload) completionReload = reloadAfterCompletion();
+  return completionReload;
+}
+
+async function reloadAfterCompletion() {
+  await Promise.allSettled([...inFlight.values()]);
+  await loadStockTaking(countingId.value);
+  for (const row of rawItems) {
+    if (lostSaves.has(row.product_id)) {
+      row._saveError = "Not saved: the stock taking was completed before this count was saved.";
+    }
+  }
+  lostSaves.clear();
+  completionReload = null;
   displayItems.value = displayItems.value.slice();
 }
 
@@ -609,15 +686,28 @@ function markCompleted() {
   closeWebSocket();
 }
 
+// Complete first sends every save still waiting and waits for those on their way, so a count
+// typed just before pressing Complete is part of it; any refused save stops the completion.
 async function completeStockTaking() {
   if (countingStatus.value === "Completed") return;
+  const onTheirWay = [...inFlight.values()];
+  const waiting = [...updateTimers.keys()];
+  for (const pid of waiting) clearTimeout(updateTimers.get(pid));
+  updateTimers.clear();
+  const rows = waiting.map(pid => rawItems.find(i => i.product_id === pid)).filter(Boolean);
+  const saved = await Promise.all([...onTheirWay, ...rows.map(sendUpdate)]);
+  if (countingStatus.value === "Completed") return;
+  if (saved.includes(false)) {
+    alert("Some counts weren't saved. Check the rows marked \"Not saved\", then complete again.");
+    return;
+  }
   try {
     const res = await csrfFetch(`${API}/stock-taking/api/${countingId.value}`, { method: "POST" });
     if (!res.ok) {
       const { message, code } = await readError(res, "Couldn't complete the stock taking");
       // Someone else completed it first: show it as completed.
       if (code === "not_in_progress") {
-        markCompleted();
+        handleCompleted();
         return;
       }
       throw new Error(message);
@@ -660,13 +750,13 @@ function initWebSocket(id) {
       if (msg.type === "stock_item_update") {
         const server = msg.data;
         const local = rawItems.find(i => i.product_id === server.product_id);
-        if (local) {
+        // A row with typing or a save on its way keeps what was typed.
+        if (local && !isPending(local)) {
           Object.assign(local, server);
           rebuildItems();
         }
       } else if (msg.type === "stock_taking_complete") {
-        countingStatus.value = "Completed";
-        closeWebSocket();
+        handleCompleted();
       }
     } catch {}
   };
@@ -714,11 +804,11 @@ async function refreshCounts(id) {
     const byProduct = new Map((data.items || []).map(i => [i.product_id, i]));
     for (const local of rawItems) {
       const server = byProduct.get(local.product_id);
-      if (server && !updateTimers.has(local.product_id)) Object.assign(local, server);
+      if (server && !isPending(local)) Object.assign(local, server);
     }
     rebuildItems();
-    countingStatus.value = data.stock_taking_data.status;
-    if (countingStatus.value === "Completed") closeWebSocket();
+    if (data.stock_taking_data.status === "Completed") handleCompleted();
+    else countingStatus.value = data.stock_taking_data.status;
   } catch {}
 }
 
@@ -801,8 +891,7 @@ onUnmounted(() => {
   pageClosed = true;
   stopTimeAgoTimer();
   closeWebSocket();
-  for (const t of updateTimers.values()) clearTimeout(t);
-  updateTimers.clear();
+  flushWaitingSaves();
 });
 </script>
 
