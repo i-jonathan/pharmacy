@@ -157,10 +157,10 @@ func (s *stockTakingService) UpdateStockTakingItemCount(
 			item.DispensaryCount, item.StoreCount = existing.DispensaryCount, existing.StoreCount
 			item.Notes = existing.Notes
 		}
-		if data.DispensaryCount != nil {
+		if data.DispensaryCount != nil || data.DispensarySent {
 			item.DispensaryCount = data.DispensaryCount
 		}
-		if data.StoreCount != nil {
+		if data.StoreCount != nil || data.StoreSent {
 			item.StoreCount = data.StoreCount
 		}
 		if data.Notes != nil {

@@ -365,7 +365,10 @@ var getStockTakingItemsQuery = `
 	    p.name AS product_name,
 	    p.manufacturer,
 	    c.name AS category,
-	    COALESCE(sti.snapshot_quantity, ` + fmt.Sprintf(productStockSQL, "p.id") + `) AS snapshot_quantity,
+	    -- A row without a count (none yet, or only a note) shows today's stock.
+	    CASE WHEN sti.dispensary_count IS NULL AND sti.store_count IS NULL
+	        THEN ` + fmt.Sprintf(productStockSQL, "p.id") + `
+	        ELSE sti.snapshot_quantity END AS snapshot_quantity,
 	    sti.dispensary_count,
 	    sti.store_count,
 	    COALESCE(p.current_expiry, MIN(pb.expiry_date)) AS earliest_expiry,

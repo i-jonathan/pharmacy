@@ -347,3 +347,48 @@ func TestAProductNotCountedKeepsItsStock(t *testing.T) {
 		t.Fatalf("stock of a product nobody counted is %d, want 25", got)
 	}
 }
+
+// Clearing both boxes puts a product back to not counted: completion leaves it alone.
+func TestClearingACountMakesTheProductNotCountedAgain(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Amoxil", 120)
+
+	st.mustSave(t, pid, intp(5), intp(2), "")
+	err := st.takes.UpdateStockTakingItemCount(st.ctx, types.StockTakingItemCount{
+		StockTakingID: st.id, ProductID: pid, UpdatedByID: st.uid,
+		DispensarySent: true, StoreSent: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := st.count(t, `SELECT COUNT(*) FROM stock_taking_item WHERE product_id = $1
+		AND dispensary_count IS NULL AND store_count IS NULL`, pid); n != 1 {
+		t.Fatal("the counts were not cleared")
+	}
+	st.complete(t)
+	if got := st.stock(t, pid); got != 120 {
+		t.Fatalf("stock %d, want 120 untouched", got)
+	}
+}
+
+// A row with no count shows today's stock as System, not the stock when its note was saved.
+func TestARowWithoutACountShowsTodaysStock(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Zinc", 50)
+	st.mustSave(t, pid, nil, nil, "top shelf")
+	st.sell(t, pid, 20)
+
+	items, err := st.takes.FetchStockTakingItems(st.ctx, st.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.ProductID == pid {
+			if item.SnapshotQuantity == nil || *item.SnapshotQuantity != 30 {
+				t.Fatalf("System shows %v, want 30", item.SnapshotQuantity)
+			}
+			return
+		}
+	}
+	t.Fatal("product missing from the items")
+}

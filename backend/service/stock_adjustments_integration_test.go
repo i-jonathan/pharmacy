@@ -304,7 +304,8 @@ func TestAProductCountedInAnOpenStockTakingCannotBeAdjusted(t *testing.T) {
 		(stock_taking_id, product_id, snapshot_quantity, dispensary_count)
 		VALUES ($1, $2, 50, 45)`, takingID, counted)
 	// Zinc only has a note: completion posts nothing for it, so it is not refused.
-	f.db.MustExec(`INSERT INTO stock_taking_item (stock_taking_id, product_id, snapshot_quantity, notes)
+	f.db.MustExec(`INSERT INTO stock_taking_item
+		(stock_taking_id, product_id, snapshot_quantity, notes)
 		VALUES ($1, $2, 50, 'box damaged')`, takingID, noteOnly)
 
 	_, err := f.svc.CreateStockAdjustment(manager, types.StockAdjustmentRequest{

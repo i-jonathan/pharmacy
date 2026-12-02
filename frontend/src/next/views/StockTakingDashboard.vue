@@ -96,6 +96,9 @@
               {{ countingCreatedBy }} · {{ formatDate(countingStarted) }} ·
               <span class="font-medium" :class="countingStatus === 'Completed' ? 'text-emerald-600' : 'text-primary'">{{ countingStatus }}</span>
             </p>
+            <p v-if="countingStatus !== 'Completed'" class="text-xs text-muted-foreground">
+              Count a product's dispensary and store together. To fix a count saved before sales, recount it rather than correcting the old number.
+            </p>
           </div>
         </div>
         <div class="flex gap-2 w-full sm:w-auto sm:ml-auto">
@@ -174,13 +177,17 @@
                     <div class="text-xs sm:text-sm font-medium text-foreground leading-tight">{{ row.product_name }}</div>
                     <div v-if="row.manufacturer" class="text-xs sm:text-xs text-muted-foreground">{{ row.manufacturer }}</div>
                     <div v-if="row.last_updated_by" class="text-xs text-muted-foreground/60">by {{ row.last_updated_by }} {{ row._timeAgoStr || '' }}</div>
+                    <div v-if="row._saveError" class="text-xs text-destructive" role="alert">
+                      {{ row._saveError }}
+                      <button v-if="countingStatus !== 'Completed'" type="button" class="font-medium underline" @click="sendUpdate(row)">Retry</button>
+                    </div>
                   </td>
                   <td class="px-2.5 py-2.5 text-center text-xs font-mono text-muted-foreground">{{ row.snapshot_quantity ?? '—' }}</td>
                   <td class="px-2.5 py-2.5">
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.dispensary_count"
-                      @input="row.dispensary_count = Math.max(0, num($event.target.value)); row._dispEntered = true; queueUpdate(row)"
+                      @input="row.dispensary_count = countFromInput($event.target.value); row._dispEntered = true; queueUpdate(row)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.dispensary_count !== row.snapshot_quantity }"
@@ -191,7 +198,7 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.store_count"
-                      @input="row.store_count = Math.max(0, num($event.target.value)); queueUpdate(row)"
+                      @input="row.store_count = countFromInput($event.target.value); queueUpdate(row)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.store_count !== row.snapshot_quantity }"
@@ -278,6 +285,7 @@ import {
 } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { csrfFetch } from "../lib/csrf.js";
+import { readError } from "../lib/api.js";
 
 const API = "";
 
@@ -546,37 +554,59 @@ function queueUpdate(item) {
   }, 800));
 }
 
+// An emptied box is no count (null), so the product can go back to "Not counted".
+function countFromInput(value) {
+  return value === "" ? null : Math.max(0, num(value));
+}
+
+// A count the server refused stays on the row with the reason and a Retry; it is not marked as
+// saved (once the stock taking is completed, the page reloads what was saved instead). Both
+// counts are always sent: null clears one.
 async function sendUpdate(item) {
   try {
     const res = await csrfFetch(`${API}/stock-taking/api/${countingId.value}/item/${item.product_id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        dispensary_count: item.dispensary_count,
-        store_count: item.store_count,
+        dispensary_count: item.dispensary_count ?? null,
+        store_count: item.store_count ?? null,
         updated_expiry: item._expiry ? item._expiry.split("T")[0] || item._expiry.slice(0, 10) : null,
         notes: item.notes || "",
       }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      console.error("Stock update failed:", err);
-      // Item counts were saved server-side (before expiry validation), so
-      // optimistically update the timestamp anyway.
-      item.last_updated_at = new Date().toISOString();
-      item._timeAgoStr = timeAgo(item.last_updated_at);
-      displayItems.value = displayItems.value.slice();
+      const { message, code } = await readError(res, "Couldn't save this count");
+      if (code === "not_in_progress") {
+        // Completed elsewhere: show what was saved, not this unsaved value, and say so on the row.
+        markCompleted();
+        await loadStockTaking(countingId.value);
+        const row = rawItems.find(i => i.product_id === item.product_id);
+        if (row) row._saveError = "Not saved: the stock taking was completed before this count was saved.";
+        displayItems.value = displayItems.value.slice();
+        return;
+      }
+      item._saveError = res.status === 401
+        ? "Not saved: you were signed out. Sign in, then retry."
+        : `Not saved: ${message}`;
     } else {
+      item._saveError = "";
       // Optimistically set last_updated so the time-ago text updates immediately
       // rather than waiting for the WebSocket echo.
       item.last_updated_at = new Date().toISOString();
       item._timeAgoStr = timeAgo(item.last_updated_at);
-      // Trigger re-render
-      displayItems.value = displayItems.value.slice();
     }
   } catch (e) {
     console.error("Update error:", e);
+    item._saveError = "Not saved: check the connection, then retry.";
   }
+  // Trigger re-render
+  displayItems.value = displayItems.value.slice();
+}
+
+function markCompleted() {
+  countingStatus.value = "Completed";
+  stopTimeAgoTimer();
+  closeWebSocket();
 }
 
 async function completeStockTaking() {
@@ -584,12 +614,15 @@ async function completeStockTaking() {
   try {
     const res = await csrfFetch(`${API}/stock-taking/api/${countingId.value}`, { method: "POST" });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || "Failed to complete");
+      const { message, code } = await readError(res, "Couldn't complete the stock taking");
+      // Someone else completed it first: show it as completed.
+      if (code === "not_in_progress") {
+        markCompleted();
+        return;
+      }
+      throw new Error(message);
     }
-    countingStatus.value = "Completed";
-    stopTimeAgoTimer();
-    closeWebSocket();
+    markCompleted();
   } catch (e) {
     alert(e.message);
   }

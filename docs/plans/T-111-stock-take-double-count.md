@@ -79,6 +79,13 @@ Known limit with (a): if the dispensary is counted at 10:00, a sale happens, and
   - The summary adds "Not counted: N (stock S)", so the uncounted stock is still visible.
   - A retaken snapshot shows as the new "System" number on the next echo.
 
+### Added after the PR review (owner approved 2026-12-02)
+- An emptied count box sends `null`, and the server clears a count sent as `null` (left out still keeps it), so a product can go back to "Not counted". Before this, clearing a box saved 0 and completion zeroed the product.
+- T-146 is folded in. A refused save shows its reason on the row with Retry and is not stamped as saved. `not_in_progress` reloads the stock taking as completed, with the message kept on the row. Complete reads the server's `{error, code}` and treats `not_in_progress` as already completed.
+- A row with no count shows today's stock as System, not the stock when its note was saved.
+- A line on the counting screen: count both places together, and recount rather than correct an old number after sales.
+- Not in this PR: the expiry sent on every save (T-158).
+
 ## Steps
 1. `calculateStockDifference` skips items with no counts. Unit test in `service/helpers_test.go` (or the existing helpers test file).
 2. Repository Tx methods plus `*int` counts on the model. Covered through the integration tests below.
