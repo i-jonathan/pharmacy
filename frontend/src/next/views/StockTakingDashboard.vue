@@ -101,7 +101,7 @@
         <div class="flex gap-2 w-full sm:w-auto sm:ml-auto">
           <Button v-if="showQuantityAndVariance" variant="outline" size="sm" class="flex-1 sm:flex-none gap-1.5" @click="toggleVarianceFilter">
             <ListFilter :size="12" class="shrink-0" />
-            <span>{{ filterVariancesOnly ? 'Show All' : 'Variances' }}</span>
+            <span>{{ filterVariancesOnly ? 'Show All' : 'Issues' }}</span>
           </Button>
           <Button v-if="completeStockPermission" size="sm" class="flex-1 sm:flex-none gap-1.5" :disabled="countingStatus === 'Completed'" @click="completeStockTaking">
             <CircleCheck :size="12" class="shrink-0" />
@@ -199,7 +199,7 @@
                     />
                     <span v-else class="text-xs font-mono text-foreground block text-center">{{ row.store_count ?? '—' }}</span>
                   </td>
-                  <td v-if="showQuantityAndVariance" class="px-2.5 py-2.5 text-center text-xs font-mono" :class="varianceClass(row)">{{ variance(row) > 0 ? '+' : '' }}{{ variance(row) }}</td>
+                  <td v-if="showQuantityAndVariance" class="px-2.5 py-2.5 text-center text-xs font-mono" :class="varianceClass(row)"><template v-if="isCounted(row)">{{ variance(row) > 0 ? '+' : '' }}{{ variance(row) }}</template><template v-else>Not counted</template></td>
                   <td class="px-2.5 py-2.5">
                     <select
                       v-if="countingStatus !== 'Completed'"
@@ -238,6 +238,7 @@
       <!-- Summary -->
       <div v-if="!countingLoading && displayItems.length && showQuantityAndVariance" class="flex flex-col sm:flex-row items-start sm:items-center gap-1.5 sm:gap-3 px-3 py-2.5 bg-muted/30 rounded-lg border border-border text-sm mt-3">
         <span class="text-xs text-muted-foreground">Total Variance: <span class="font-semibold" :class="totalVariance !== 0 ? 'text-destructive' : 'text-foreground'">{{ totalVariance > 0 ? '+' : '' }}{{ totalVariance }}</span></span>
+        <span v-if="notCounted.count" class="text-xs text-muted-foreground">Not counted: <span class="font-semibold">{{ notCounted.count }}</span> (stock {{ notCounted.stock }})</span>
         <span class="text-xs text-muted-foreground">Issues: <span class="font-semibold">{{ totalIssues }}</span></span>
         <span class="text-xs text-muted-foreground">Items: <span class="font-semibold">{{ displayItems.length }}</span></span>
       </div>
@@ -394,7 +395,7 @@ const filteredItems = computed(() => {
     );
   }
   if (filterVariancesOnly.value) {
-    list = list.filter(i => variance(i) !== 0);
+    list = list.filter(isIssue);
   }
   const groups = {};
   for (const item of list) {
@@ -413,17 +414,28 @@ const filteredItems = computed(() => {
   return result;
 });
 
+// A product nobody has entered a count for is left alone when the stock taking completes, so its
+// variance is 0 (not minus its whole stock); it still shows as an issue until it is counted.
+function isCounted(item) {
+  return item.dispensary_count != null || item.store_count != null;
+}
 function varianceRaw(disp, store, snap) {
+  if (disp == null && store == null) return 0;
   return (disp || 0) + (store || 0) - (snap || 0);
 }
 function variance(item) {
   return varianceRaw(item.dispensary_count, item.store_count, item.snapshot_quantity);
 }
 function hasVariance(item) { return variance(item) !== 0; }
+function isIssue(item) { return !isCounted(item) || hasVariance(item); }
 function num(v) { return Number(v || 0); }
 
 const totalVariance = computed(() => displayItems.value.reduce((s, i) => s + variance(i), 0));
-const totalIssues = computed(() => displayItems.value.filter(i => variance(i) !== 0).length);
+const totalIssues = computed(() => displayItems.value.filter(isIssue).length);
+const notCounted = computed(() => {
+  const rows = displayItems.value.filter(i => !isCounted(i));
+  return { count: rows.length, stock: rows.reduce((s, i) => s + num(i.snapshot_quantity), 0) };
+});
 
 // === Dashboard ===
 async function fetchStockTakings() {
@@ -519,7 +531,7 @@ async function loadStockTaking(id) {
 function toggleVarianceFilter() {
   filterVariancesOnly.value = !filterVariancesOnly.value;
   if (filterVariancesOnly.value) {
-    const hasAny = displayItems.value.some(i => variance(i) !== 0);
+    const hasAny = displayItems.value.some(isIssue);
     if (!hasAny) filterVariancesOnly.value = false;
   }
 }
