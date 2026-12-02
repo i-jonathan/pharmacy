@@ -33,14 +33,16 @@ type StockTaking struct {
 	CompletedByName *string           `db:"completed_by_name"`
 }
 
+// StockTakingItem is one product's count in a stock taking. A count is nil until someone enters
+// it. SnapshotQuantity is the product's stock when a count last changed: completion posts
+// (dispensary + store) - snapshot, so movements after the count stand.
 type StockTakingItem struct {
-	baseModel
-	StockTakingID    int        `db:"stock_taking_id"`
-	ProductID        int        `db:"product_id"`
-	SnapshotQuantity int        `db:"snapshot_quantity"`
-	DispensaryCount  int        `db:"dispensary_count"`
-	StoreCount       int        `db:"store_count"`
-	LastUpdatedByID  int        `db:"last_updated_by_id"`
-	LastUpdatedAt    *time.Time `db:"last_updated_at"`
-	Notes            string     `db:"notes"`
+	ID               int    `db:"id"`
+	StockTakingID    int    `db:"stock_taking_id"`
+	ProductID        int    `db:"product_id"`
+	SnapshotQuantity int    `db:"snapshot_quantity"`
+	DispensaryCount  *int   `db:"dispensary_count"`
+	StoreCount       *int   `db:"store_count"`
+	LastUpdatedByID  int    `db:"last_updated_by_id"`
+	Notes            string `db:"notes"`
 }

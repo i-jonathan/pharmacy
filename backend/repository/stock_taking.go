@@ -56,53 +56,54 @@ func (r *repo) HasActiveStockTaking(ctx context.Context) (bool, error) {
 	return exists, nil
 }
 
-func (r *repo) FetchCurrentStockLevel(ctx context.Context, productID int) (int, error) {
-	var stock int
-	err := r.Data.GetContext(ctx, &stock, currentProductStockQuery, productID)
-	if err != nil {
-		return 0, err
+// LockStockTakingTx locks a stock taking and returns its status (sql.ErrNoRows if there is none).
+// Count saves take it FOR SHARE, so they run side by side but wait for a completion, which takes
+// it FOR UPDATE; a save that arrives after the completion then sees it completed.
+func (r *repo) LockStockTakingTx(
+	ctx context.Context, tx *sqlx.Tx, stockTakingID int, forUpdate bool,
+) (model.StockTakingStatus, error) {
+	query := `SELECT status FROM stock_taking WHERE id = $1 FOR SHARE`
+	if forUpdate {
+		query = `SELECT status FROM stock_taking WHERE id = $1 FOR UPDATE`
 	}
-
-	return stock, nil
+	var status model.StockTakingStatus
+	err := tx.GetContext(ctx, &status, query, stockTakingID)
+	return status, err
 }
 
-func (r *repo) FetchStockTakingItem(ctx context.Context, stockTakingID, productID int) (*model.StockTakingItem, error) {
+// FetchStockTakingItemTx returns a product's row in a stock taking, or nil if it has none yet.
+func (r *repo) FetchStockTakingItemTx(
+	ctx context.Context, tx *sqlx.Tx, stockTakingID, productID int,
+) (*model.StockTakingItem, error) {
 	var item model.StockTakingItem
-	err := r.Data.GetContext(ctx, &item, getStockTakingItemByProductIDQuery, stockTakingID, productID)
+	err := tx.GetContext(ctx, &item, getStockTakingItemByProductIDQuery, stockTakingID, productID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
 		return nil, err
 	}
 	return &item, nil
 }
 
-func (r *repo) CreateStockTakingItem(ctx context.Context, item *model.StockTakingItem) (int, error) {
-	var id int
-	err := r.Data.QueryRowContext(
-		ctx, createStockTakingItemQuery, item.StockTakingID,
-		item.ProductID, item.SnapshotQuantity,
-	).Scan(&id)
-
-	if err != nil {
-		return 0, nil
-	}
-
-	return id, nil
-}
-
-func (r *repo) UpdateStockTakingItem(ctx context.Context, item *model.StockTakingItem) error {
-	_, err := r.Data.ExecContext(
-		ctx, updateStockTakingItemQuery, item.DispensaryCount,
-		item.StoreCount, item.Notes, item.LastUpdatedByID, item.ID,
+// SaveStockTakingItemTx writes a product's row in a stock taking, creating it on its first save.
+func (r *repo) SaveStockTakingItemTx(
+	ctx context.Context, tx *sqlx.Tx, item model.StockTakingItem,
+) error {
+	_, err := tx.ExecContext(
+		ctx, saveStockTakingItemQuery, item.StockTakingID, item.ProductID, item.SnapshotQuantity,
+		item.DispensaryCount, item.StoreCount, item.Notes, item.LastUpdatedByID,
 	)
 	return err
 }
 
-func (r *repo) UpdateProductCurrentExpiry(ctx context.Context, productID int, currentExpiry *time.Time) error {
-	_, err := r.Data.ExecContext(ctx, updateProductCurrentExpiry, productID, currentExpiry)
-	return err
+// CountedStockTakingItemsTx returns the rows of a stock taking that have a count, by product id.
+func (r *repo) CountedStockTakingItemsTx(
+	ctx context.Context, tx *sqlx.Tx, stockTakingID int,
+) ([]types.StockTakingItemData, error) {
+	var items []types.StockTakingItemData
+	err := tx.SelectContext(ctx, &items, countedStockTakingItemsQuery, stockTakingID)
+	return items, err
 }
 
 func (r *repo) CompleteStockTakingTx(ctx context.Context, tx *sqlx.Tx, stockTakingID, userID int) error {

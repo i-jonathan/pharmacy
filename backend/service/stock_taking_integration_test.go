@@ -1,0 +1,349 @@
+package service_test
+
+import (
+	"errors"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"pharmacy/httperror"
+	"pharmacy/internal/types"
+	"pharmacy/repository"
+	"pharmacy/service"
+)
+
+// stockTake is a fixture with an in-progress stock taking.
+type stockTake struct {
+	*fixture
+	takes service.StockTakingService
+	sales service.SaleService
+	id    int
+}
+
+func newStockTake(t *testing.T) *stockTake {
+	t.Helper()
+	f := newFixture(t)
+	st := &stockTake{
+		fixture: f,
+		takes:   service.NewStockTakingService(repository.NewStore(f.db)),
+		sales:   service.NewSaleService(repository.NewStore(f.db)),
+	}
+	id, err := st.takes.CreateStockTaking(
+		f.ctx, types.StockTakingData{Name: "December", CreatedByID: f.uid},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.id = id
+	return st
+}
+
+func intp(n int) *int { return &n }
+
+func strp(s string) *string { return &s }
+
+// save sends a count as the dashboard does.
+func (st *stockTake) save(productID int, dispensary, store *int, notes string) error {
+	return st.takes.UpdateStockTakingItemCount(st.ctx, types.StockTakingItemCount{
+		StockTakingID: st.id, ProductID: productID, UpdatedByID: st.uid,
+		DispensaryCount: dispensary, StoreCount: store, Notes: strp(notes),
+	})
+}
+
+func (st *stockTake) mustSave(t *testing.T, productID int, dispensary, store *int, notes string) {
+	t.Helper()
+	if err := st.save(productID, dispensary, store, notes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (st *stockTake) complete(t *testing.T) {
+	t.Helper()
+	if err := st.takes.CompleteStockTaking(st.ctx, st.id, st.uid); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (st *stockTake) sell(t *testing.T, productID, quantity int) {
+	t.Helper()
+	var priceID int
+	if err := st.db.Get(
+		&priceID, `SELECT id FROM product_price WHERE product_id = $1`, productID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	total := float64(150 * quantity)
+	_, err := st.sales.CreateSale(asUser(), types.Sale{
+		CashierID: st.uid, IdempotencyKey: time.Now().Format(time.RFC3339Nano),
+		Subtotal: total, Total: total,
+		Items: []types.SaleItem{{
+			ProductID: productID, Quantity: quantity, PriceID: priceID, UnitPrice: 150,
+			Total: total,
+		}},
+		Payments: []types.SalePayment{{Amount: total, PaymentMethod: "Cash"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (st *stockTake) snapshot(t *testing.T, productID int) int {
+	t.Helper()
+	return st.count(t, `SELECT snapshot_quantity FROM stock_taking_item
+		WHERE stock_taking_id = $1 AND product_id = $2`, st.id, productID)
+}
+
+func refusedWith(err error, code int, reason string) bool {
+	var refusal *httperror.HTTPError
+	return errors.As(err, &refusal) && refusal.Code == code &&
+		(reason == "" || refusal.Reason == reason)
+}
+
+// The card's scenario: the product is first saved at 50, 5 are sold, and the count is corrected
+// to 45, which is what's on the shelf. The sale must not be taken off a second time.
+func TestARecountAfterASaleIsNotTakenOffTwice(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 50)
+
+	st.mustSave(t, pid, intp(50), nil, "")
+	st.sell(t, pid, 5)
+	st.mustSave(t, pid, intp(45), nil, "")
+	if got := st.snapshot(t, pid); got != 45 {
+		t.Fatalf("snapshot after recount %d, want 45", got)
+	}
+
+	// Sold after its count: stands on top of the count.
+	st.sell(t, pid, 2)
+	st.complete(t)
+	if got := st.stock(t, pid); got != 43 {
+		t.Fatalf("stock %d, want 43 (45 counted, 2 sold since)", got)
+	}
+}
+
+func TestStockReceivedAfterACountIsKept(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Amoxil", 10)
+
+	st.mustSave(t, pid, intp(8), intp(0), "") // 2 missing
+	if err := st.receive("rcv", "Emzor", 0,
+		types.ReceiveItem{ID: pid, Quantity: 6}); err != nil {
+		t.Fatal(err)
+	}
+	st.complete(t)
+	if got := st.stock(t, pid); got != 14 {
+		t.Fatalf("stock %d, want 14 (8 counted, 6 received since)", got)
+	}
+}
+
+func TestANoteOnlySaveLeavesTheSnapshotAndStockAlone(t *testing.T) {
+	st := newStockTake(t)
+	uncounted := st.stocked(t, "Vitamin C", 30)
+	counted := st.stocked(t, "Zinc", 20)
+
+	// A note on a product nobody has counted stores no counts...
+	st.mustSave(t, uncounted, nil, nil, "box damaged")
+	if n := st.count(t, `SELECT COUNT(*) FROM stock_taking_item WHERE product_id = $1
+		AND dispensary_count IS NULL AND store_count IS NULL`, uncounted); n != 1 {
+		t.Fatal("a note-only save stored counts")
+	}
+
+	// ...and a note saved after a sale keeps the count's snapshot.
+	st.mustSave(t, counted, intp(20), nil, "")
+	st.sell(t, counted, 4)
+	st.mustSave(t, counted, intp(20), nil, "two on the top shelf")
+	if got := st.snapshot(t, counted); got != 20 {
+		t.Fatalf("snapshot moved to %d on a note-only save, want 20", got)
+	}
+
+	st.complete(t)
+	if got := st.stock(t, uncounted); got != 30 {
+		t.Fatalf("uncounted stock %d, want 30 untouched", got)
+	}
+	if got := st.stock(t, counted); got != 16 {
+		t.Fatalf("counted stock %d, want 16 (20 counted, 4 sold since)", got)
+	}
+}
+
+func TestANegativeOrHugeCountIsRefused(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 5)
+
+	if err := st.save(pid, intp(-1), nil, ""); !refusedWith(err, http.StatusBadRequest, "") {
+		t.Fatalf("want 400 for a negative count, got %v", err)
+	}
+	if err := st.save(pid, nil, intp(-3), ""); !refusedWith(err, http.StatusBadRequest, "") {
+		t.Fatalf("want 400 for a negative store count, got %v", err)
+	}
+	tooMany := service.MaxStockTakingCount + 1
+	if err := st.save(pid, intp(tooMany), nil, ""); !refusedWith(err, http.StatusBadRequest, "") {
+		t.Fatalf("want 400 for a count over the limit, got %v", err)
+	}
+	if n := st.count(t, `SELECT COUNT(*) FROM stock_taking_item`); n != 0 {
+		t.Fatal("a refused count wrote a row")
+	}
+}
+
+func TestACompletedStockTakingTakesNoCountsAndCompletesOnce(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 10)
+	st.mustSave(t, pid, intp(7), nil, "")
+	st.complete(t)
+
+	if err := st.save(pid, intp(9), nil, ""); !refusedWith(
+		err, http.StatusConflict, "not_in_progress",
+	) {
+		t.Fatalf("want 409 not_in_progress for a count after completion, got %v", err)
+	}
+	err := st.takes.CompleteStockTaking(st.ctx, st.id, st.uid)
+	if !refusedWith(err, http.StatusConflict, "not_in_progress") {
+		t.Fatalf("want 409 not_in_progress completing twice, got %v", err)
+	}
+	if got := st.stock(t, pid); got != 7 {
+		t.Fatalf("stock %d, want 7", got)
+	}
+}
+
+func TestACountForAnUnknownStockTakingIsNotFound(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 10)
+	err := st.takes.UpdateStockTakingItemCount(st.ctx, types.StockTakingItemCount{
+		StockTakingID: st.id + 99, ProductID: pid, UpdatedByID: st.uid, DispensaryCount: intp(1),
+	})
+	if !refusedWith(err, http.StatusNotFound, "") {
+		t.Fatalf("want 404, got %v", err)
+	}
+}
+
+func TestTwoCompletionsAtOnceAdjustStockOnce(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 10)
+	st.mustSave(t, pid, intp(4), nil, "")
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = st.takes.CompleteStockTaking(st.ctx, st.id, st.uid)
+		}()
+	}
+	wg.Wait()
+
+	if got := st.stock(t, pid); got != 4 {
+		t.Fatalf("stock %d, want 4 (posted once); errors %v", got, errs)
+	}
+	ok := 0
+	for _, err := range errs {
+		if err == nil {
+			ok++
+		} else if !refusedWith(err, http.StatusConflict, "not_in_progress") {
+			t.Fatalf("unexpected error %v", err)
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("%d completions succeeded, want 1", ok)
+	}
+}
+
+func TestTwoFirstSavesAtOnceBothLand(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 10)
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		errs[0] = st.takes.UpdateStockTakingItemCount(st.ctx, types.StockTakingItemCount{
+			StockTakingID: st.id, ProductID: pid, UpdatedByID: st.uid, DispensaryCount: intp(6),
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		errs[1] = st.takes.UpdateStockTakingItemCount(st.ctx, types.StockTakingItemCount{
+			StockTakingID: st.id, ProductID: pid, UpdatedByID: st.uid, StoreCount: intp(3),
+		})
+	}()
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil {
+		t.Fatal(errs)
+	}
+	if n := st.count(t, `SELECT COUNT(*) FROM stock_taking_item WHERE product_id = $1
+		AND dispensary_count = 6 AND store_count = 3`, pid); n != 1 {
+		t.Fatal("one of the two counts was lost")
+	}
+}
+
+// A count saved while another transaction holds the product (an adjustment, sale or receipt in
+// flight) waits for it, so its snapshot includes that change.
+func TestACountWaitsForAStockChangeInFlight(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 10)
+
+	tx := st.db.MustBegin()
+	tx.MustExec(`SELECT id FROM product WHERE id = $1 FOR NO KEY UPDATE`, pid)
+	tx.MustExec(`INSERT INTO stock_movement (product_id, quantity, reference_id, movement_type)
+		VALUES ($1, 5, 0, 'IN_MANUAL_ADJUSTMENT')`, pid)
+
+	done := make(chan error, 1)
+	go func() { done <- st.save(pid, intp(15), nil, "") }()
+	select {
+	case err := <-done:
+		tx.Rollback()
+		t.Fatalf("the count saved while the product was locked (err %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := st.snapshot(t, pid); got != 15 {
+		t.Fatalf("snapshot %d, want 15 (including the change in flight)", got)
+	}
+}
+
+// Completion locks the products it posts to, so a sale in flight on one of them finishes first
+// and the next sale reads stock after the completion.
+func TestCompletionWaitsForASaleInFlight(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 10)
+	st.mustSave(t, pid, intp(6), nil, "")
+
+	tx := st.db.MustBegin()
+	tx.MustExec(`SELECT id FROM product WHERE id = $1 FOR NO KEY UPDATE`, pid)
+
+	done := make(chan error, 1)
+	go func() { done <- st.takes.CompleteStockTaking(st.ctx, st.id, st.uid) }()
+	select {
+	case err := <-done:
+		tx.Rollback()
+		t.Fatalf("completion posted while the product was locked (err %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := st.stock(t, pid); got != 6 {
+		t.Fatalf("stock %d, want 6", got)
+	}
+}
+
+// Completion reads only rows with a count; a product nobody touched keeps its stock. (Before T-111
+// it read every product and set each uncounted one to zero.)
+func TestAProductNotCountedKeepsItsStock(t *testing.T) {
+	st := newStockTake(t)
+	counted := st.stocked(t, "Panadol", 10)
+	untouched := st.stocked(t, "Amoxil", 25)
+	st.mustSave(t, counted, intp(9), nil, "")
+	st.complete(t)
+	if got := st.stock(t, untouched); got != 25 {
+		t.Fatalf("stock of a product nobody counted is %d, want 25", got)
+	}
+}

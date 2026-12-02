@@ -284,7 +284,8 @@ func TestAProductCountedInAnOpenStockTakingCannotBeAdjusted(t *testing.T) {
 	manager := asUser(constant.AdjustStockPermissionKey)
 	counted := f.product(t, "Amoxil")
 	notYet := f.product(t, "Paracetamol")
-	for _, p := range []int{counted, notYet} {
+	noteOnly := f.product(t, "Zinc")
+	for _, p := range []int{counted, notYet, noteOnly} {
 		if _, err := f.svc.CreateStockAdjustment(manager, types.StockAdjustmentRequest{
 			Reason: "opening_stock",
 			Items:  []types.StockAdjustmentItemRequest{stockItem(p, "add", 50)},
@@ -299,8 +300,12 @@ func TestAProductCountedInAnOpenStockTakingCannotBeAdjusted(t *testing.T) {
 		VALUES ('APRIL', 'in_progress', $1) RETURNING id`, f.uid); err != nil {
 		t.Fatal(err)
 	}
-	f.db.MustExec(`INSERT INTO stock_taking_item (stock_taking_id, product_id, snapshot_quantity)
-		VALUES ($1, $2, 50)`, takingID, counted)
+	f.db.MustExec(`INSERT INTO stock_taking_item
+		(stock_taking_id, product_id, snapshot_quantity, dispensary_count)
+		VALUES ($1, $2, 50, 45)`, takingID, counted)
+	// Zinc only has a note: completion posts nothing for it, so it is not refused.
+	f.db.MustExec(`INSERT INTO stock_taking_item (stock_taking_id, product_id, snapshot_quantity, notes)
+		VALUES ($1, $2, 50, 'box damaged')`, takingID, noteOnly)
 
 	_, err := f.svc.CreateStockAdjustment(manager, types.StockAdjustmentRequest{
 		Reason: "expired",
@@ -316,6 +321,12 @@ func TestAProductCountedInAnOpenStockTakingCannotBeAdjusted(t *testing.T) {
 		Items:  []types.StockAdjustmentItemRequest{stockItem(notYet, "remove", 5)},
 	}, f.uid); err != nil {
 		t.Fatalf("a product not yet counted should adjust, got %v", err)
+	}
+	if _, err := f.svc.CreateStockAdjustment(manager, types.StockAdjustmentRequest{
+		Reason: "expired",
+		Items:  []types.StockAdjustmentItemRequest{stockItem(noteOnly, "remove", 5)},
+	}, f.uid); err != nil {
+		t.Fatalf("a product with only a note should adjust, got %v", err)
 	}
 
 	// Once the stock taking is completed, Amoxil can be adjusted again.
