@@ -96,12 +96,15 @@
               {{ countingCreatedBy }} · {{ formatDate(countingStarted) }} ·
               <span class="font-medium" :class="countingStatus === 'Completed' ? 'text-emerald-600' : 'text-primary'">{{ countingStatus }}</span>
             </p>
+            <p v-if="countingStatus !== 'Completed'" class="text-xs text-muted-foreground">
+              Count a product's dispensary and store together. To fix a count saved before sales, recount it rather than correcting the old number.
+            </p>
           </div>
         </div>
         <div class="flex gap-2 w-full sm:w-auto sm:ml-auto">
           <Button v-if="showQuantityAndVariance" variant="outline" size="sm" class="flex-1 sm:flex-none gap-1.5" @click="toggleVarianceFilter">
             <ListFilter :size="12" class="shrink-0" />
-            <span>{{ filterVariancesOnly ? 'Show All' : 'Variances' }}</span>
+            <span>{{ filterVariancesOnly ? 'Show All' : 'Issues' }}</span>
           </Button>
           <Button v-if="completeStockPermission" size="sm" class="flex-1 sm:flex-none gap-1.5" :disabled="countingStatus === 'Completed'" @click="completeStockTaking">
             <CircleCheck :size="12" class="shrink-0" />
@@ -174,13 +177,17 @@
                     <div class="text-xs sm:text-sm font-medium text-foreground leading-tight">{{ row.product_name }}</div>
                     <div v-if="row.manufacturer" class="text-xs sm:text-xs text-muted-foreground">{{ row.manufacturer }}</div>
                     <div v-if="row.last_updated_by" class="text-xs text-muted-foreground/60">by {{ row.last_updated_by }} {{ row._timeAgoStr || '' }}</div>
+                    <div v-if="row._countError || row._saveError" class="text-xs text-destructive" role="alert">
+                      {{ row._countError || row._saveError }}
+                      <button v-if="countingStatus !== 'Completed' && !row._countError" type="button" class="font-medium underline" @click="sendUpdate(row)">Retry</button>
+                    </div>
                   </td>
                   <td class="px-2.5 py-2.5 text-center text-xs font-mono text-muted-foreground">{{ row.snapshot_quantity ?? '—' }}</td>
                   <td class="px-2.5 py-2.5">
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.dispensary_count"
-                      @input="row.dispensary_count = Math.max(0, num($event.target.value)); row._dispEntered = true; queueUpdate(row)"
+                      @input="onCountInput(row, 'dispensary_count', $event.target.value)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.dispensary_count !== row.snapshot_quantity }"
@@ -191,15 +198,15 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.store_count"
-                      @input="row.store_count = Math.max(0, num($event.target.value)); queueUpdate(row)"
+                      @input="onCountInput(row, 'store_count', $event.target.value)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.store_count !== row.snapshot_quantity }"
-                      :disabled="!row._dispEntered"
+                      :disabled="!row._dispEntered && row.dispensary_count == null"
                     />
                     <span v-else class="text-xs font-mono text-foreground block text-center">{{ row.store_count ?? '—' }}</span>
                   </td>
-                  <td v-if="showQuantityAndVariance" class="px-2.5 py-2.5 text-center text-xs font-mono" :class="varianceClass(row)">{{ variance(row) > 0 ? '+' : '' }}{{ variance(row) }}</td>
+                  <td v-if="showQuantityAndVariance" class="px-2.5 py-2.5 text-center text-xs font-mono" :class="varianceClass(row)"><template v-if="isCounted(row)">{{ variance(row) > 0 ? '+' : '' }}{{ variance(row) }}</template><template v-else>Not counted</template></td>
                   <td class="px-2.5 py-2.5">
                     <select
                       v-if="countingStatus !== 'Completed'"
@@ -216,7 +223,7 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.notes"
-                      @input="row.notes = $event.target.value; queueUpdate(row)"
+                      @input="row.notes = $event.target.value; markDirty(row, 'notes'); queueUpdate(row)"
                       type="text"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs border border-border rounded-md bg-background outline-none"
                       placeholder="—"
@@ -238,6 +245,7 @@
       <!-- Summary -->
       <div v-if="!countingLoading && displayItems.length && showQuantityAndVariance" class="flex flex-col sm:flex-row items-start sm:items-center gap-1.5 sm:gap-3 px-3 py-2.5 bg-muted/30 rounded-lg border border-border text-sm mt-3">
         <span class="text-xs text-muted-foreground">Total Variance: <span class="font-semibold" :class="totalVariance !== 0 ? 'text-destructive' : 'text-foreground'">{{ totalVariance > 0 ? '+' : '' }}{{ totalVariance }}</span></span>
+        <span v-if="notCounted.count" class="text-xs text-muted-foreground">Not counted: <span class="font-semibold">{{ notCounted.count }}</span> (stock {{ notCounted.stock }})</span>
         <span class="text-xs text-muted-foreground">Issues: <span class="font-semibold">{{ totalIssues }}</span></span>
         <span class="text-xs text-muted-foreground">Items: <span class="font-semibold">{{ displayItems.length }}</span></span>
       </div>
@@ -277,6 +285,7 @@ import {
 } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { csrfFetch } from "../lib/csrf.js";
+import { readError } from "../lib/api.js";
 
 const API = "";
 
@@ -323,6 +332,13 @@ const liveProblem = ref("");
 // Loading this count's address sends a signed-out browser to sign in and back to the count.
 const signInHref = computed(() => `/app/stock-taking/${countingId.value}`);
 let updateTimers = new Map();
+// The last save on its way to the server, by product id (it resolves to true when saved). A row's
+// saves go out one after another, so the server applies them in the order they were typed.
+const inFlight = new Map();
+// Products whose count was lost because the stock taking was completed first; marked after the
+// one reload that follows a completion.
+const lostSaves = new Set();
+let completionReload = null;
 let timeAgoTimer = null;
 const timeTick = ref(0);
 
@@ -394,7 +410,7 @@ const filteredItems = computed(() => {
     );
   }
   if (filterVariancesOnly.value) {
-    list = list.filter(i => variance(i) !== 0);
+    list = list.filter(isIssue);
   }
   const groups = {};
   for (const item of list) {
@@ -413,17 +429,28 @@ const filteredItems = computed(() => {
   return result;
 });
 
+// A product nobody has entered a count for is left alone when the stock taking completes, so its
+// variance is 0 (not minus its whole stock); it still shows as an issue until it is counted.
+function isCounted(item) {
+  return item.dispensary_count != null || item.store_count != null;
+}
 function varianceRaw(disp, store, snap) {
+  if (disp == null && store == null) return 0;
   return (disp || 0) + (store || 0) - (snap || 0);
 }
 function variance(item) {
   return varianceRaw(item.dispensary_count, item.store_count, item.snapshot_quantity);
 }
 function hasVariance(item) { return variance(item) !== 0; }
+function isIssue(item) { return !isCounted(item) || hasVariance(item); }
 function num(v) { return Number(v || 0); }
 
 const totalVariance = computed(() => displayItems.value.reduce((s, i) => s + variance(i), 0));
-const totalIssues = computed(() => displayItems.value.filter(i => variance(i) !== 0).length);
+const totalIssues = computed(() => displayItems.value.filter(isIssue).length);
+const notCounted = computed(() => {
+  const rows = displayItems.value.filter(i => !isCounted(i));
+  return { count: rows.length, stock: rows.reduce((s, i) => s + num(i.snapshot_quantity), 0) };
+});
 
 // === Dashboard ===
 async function fetchStockTakings() {
@@ -470,7 +497,19 @@ function openStockTaking(id) {
   loadStockTaking(id);
 }
 
+// Saves still waiting are sent now (to this stock taking) rather than dropped, so a count typed
+// just before leaving the page or the count is kept.
+function flushWaitingSaves() {
+  for (const [pid, timer] of updateTimers) {
+    clearTimeout(timer);
+    const row = rawItems.find(i => i.product_id === pid);
+    if (row) sendUpdate(row);
+  }
+  updateTimers.clear();
+}
+
 function closeStockTaking() {
+  flushWaitingSaves();
   view.value = VIEW_DASHBOARD;
   countingId.value = 0;
   countingName.value = "";
@@ -483,6 +522,10 @@ function closeStockTaking() {
   liveProblem.value = "";
   reconnectDelay = 3000;
   failedConnects = 0;
+  lostSaves.clear();
+  // Saves sent on leaving finish on their own; their replies no longer touch this page's state.
+  inFlight.clear();
+  completionReload = null;
   connectedOnce = false;
 }
 
@@ -519,7 +562,7 @@ async function loadStockTaking(id) {
 function toggleVarianceFilter() {
   filterVariancesOnly.value = !filterVariancesOnly.value;
   if (filterVariancesOnly.value) {
-    const hasAny = displayItems.value.some(i => variance(i) !== 0);
+    const hasAny = displayItems.value.some(isIssue);
     if (!hasAny) filterVariancesOnly.value = false;
   }
 }
@@ -534,50 +577,186 @@ function queueUpdate(item) {
   }, 800));
 }
 
-async function sendUpdate(item) {
+// An emptied box is no count (null), so the product can go back to "Not counted".
+function countFromInput(value) {
+  return value === "" ? null : Math.max(0, num(value));
+}
+
+// A count that isn't a whole number is not saved: the row says why, and Complete waits for it.
+function onCountInput(row, field, value) {
+  if (value !== "" && !Number.isInteger(Number(value))) {
+    row._countError = "Counts are whole numbers.";
+    if (updateTimers.has(row.product_id)) clearTimeout(updateTimers.get(row.product_id));
+    updateTimers.delete(row.product_id);
+    displayItems.value = displayItems.value.slice();
+    return;
+  }
+  row._countError = "";
+  row[field] = countFromInput(value);
+  if (field === "dispensary_count") row._dispEntered = true;
+  markDirty(row, field);
+  queueUpdate(row);
+}
+
+// A row remembers which counts (and whether the note) the user changed since its last save, and a
+// save sends only those: a field left out keeps what the server has, so a page that hasn't seen
+// someone else's count or note can't clear it (an emptied count box is sent as null, which clears
+// it).
+function markDirty(row, field) {
+  if (!row._dirty) row._dirty = new Set();
+  row._dirty.add(field);
+}
+
+// A save, a save on its way, or changed counts not yet sent: live updates must not overwrite it.
+function isPending(row) {
+  return updateTimers.has(row.product_id) || inFlight.has(row.product_id) ||
+    row._dirty?.size > 0 || !!row._countError;
+}
+
+// A count the server refused stays on the row with the reason and a Retry; it is not marked as
+// saved. Returns true when saved. A save waits for the row's previous one to be answered.
+function sendUpdate(item) {
+  const pid = item.product_id;
+  const stockTakingId = countingId.value;
+  const previous = inFlight.get(pid) || Promise.resolve(true);
+  const request = previous.catch(() => false).then(() => saveRow(item, stockTakingId));
+  inFlight.set(pid, request);
+  request.finally(() => {
+    if (inFlight.get(pid) === request) inFlight.delete(pid);
+  });
+  return request;
+}
+
+async function saveRow(item, stockTakingId) {
+  const dirty = item._dirty || new Set();
+  item._dirty = new Set(); // counts typed from now on belong to the next save
+  const body = {
+    updated_expiry: item._expiry ? item._expiry.split("T")[0] || item._expiry.slice(0, 10) : null,
+  };
+  for (const field of dirty) {
+    body[field] = field === "notes" ? item.notes || "" : item[field] ?? null;
+  }
+  const unsent = () => { for (const field of dirty) item._dirty.add(field); };
   try {
-    const res = await csrfFetch(`${API}/stock-taking/api/${countingId.value}/item/${item.product_id}`, {
+    const res = await csrfFetch(`${API}/stock-taking/api/${stockTakingId}/item/${item.product_id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dispensary_count: item.dispensary_count,
-        store_count: item.store_count,
-        updated_expiry: item._expiry ? item._expiry.split("T")[0] || item._expiry.slice(0, 10) : null,
-        notes: item.notes || "",
-      }),
+      body: JSON.stringify(body),
     });
+    // The user has left this stock taking (or the page): its rows are no longer shown, and a
+    // refusal must not touch the stock taking open now.
+    if (stockTakingId !== countingId.value) return res.ok;
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      console.error("Stock update failed:", err);
-      // Item counts were saved server-side (before expiry validation), so
-      // optimistically update the timestamp anyway.
-      item.last_updated_at = new Date().toISOString();
-      item._timeAgoStr = timeAgo(item.last_updated_at);
+      const { message, code } = await readError(res, "Couldn't save this count");
+      unsent();
+      if (code === "not_in_progress") {
+        // Completed elsewhere: the page reloads what was saved and marks this row.
+        lostSaves.add(item.product_id);
+        handleCompleted();
+        return false;
+      }
+      item._saveError = res.status === 401
+        ? "Not saved: you were signed out. Sign in, then retry."
+        : `Not saved: ${message}`;
       displayItems.value = displayItems.value.slice();
-    } else {
-      // Optimistically set last_updated so the time-ago text updates immediately
-      // rather than waiting for the WebSocket echo.
-      item.last_updated_at = new Date().toISOString();
-      item._timeAgoStr = timeAgo(item.last_updated_at);
-      // Trigger re-render
-      displayItems.value = displayItems.value.slice();
+      return false;
     }
+    const data = await res.json().catch(() => ({}));
+    item._saveError = "";
+    // The saved row carries the new System figure (the snapshot is retaken when a count changes);
+    // more typing since this save went out keeps what was typed.
+    if (data.item && !updateTimers.has(item.product_id) && !(item._dirty.size > 0)) {
+      Object.assign(item, data.item);
+    }
+    // Optimistically set last_updated so the time-ago text updates immediately
+    // rather than waiting for the WebSocket echo.
+    item.last_updated_at = new Date().toISOString();
+    rebuildItems();
+    return true;
   } catch (e) {
     console.error("Update error:", e);
+    unsent();
+    if (stockTakingId !== countingId.value) return false;
+    item._saveError = "Not saved: check the connection, then retry.";
+    displayItems.value = displayItems.value.slice();
+    return false;
   }
 }
 
+// The stock taking was completed (here, elsewhere, or found on a refresh): saves still waiting
+// are lost, so they are cancelled and marked; then the page reloads once to show what was saved.
+function handleCompleted() {
+  for (const [pid, timer] of updateTimers) {
+    clearTimeout(timer);
+    lostSaves.add(pid);
+  }
+  updateTimers.clear();
+  // Counts whose save failed (or never went) are lost too.
+  for (const row of rawItems) {
+    if (row._dirty?.size > 0 || row._countError) lostSaves.add(row.product_id);
+  }
+  markCompleted();
+  if (!completionReload) completionReload = reloadAfterCompletion();
+  return completionReload;
+}
+
+async function reloadAfterCompletion() {
+  const id = countingId.value;
+  await Promise.allSettled([...inFlight.values()]);
+  if (countingId.value === id) {
+    await loadStockTaking(id);
+    for (const row of rawItems) {
+      if (lostSaves.has(row.product_id)) {
+        row._saveError = "Not saved: the stock taking was completed before this count was saved.";
+      }
+    }
+  }
+  lostSaves.clear();
+  completionReload = null;
+  displayItems.value = displayItems.value.slice();
+}
+
+function markCompleted() {
+  countingStatus.value = "Completed";
+  stopTimeAgoTimer();
+  closeWebSocket();
+}
+
+// Complete first sends every save still waiting, and again every count whose save failed, and
+// waits for those on their way, so a count typed just before pressing Complete is part of it; any
+// refused save, or a count that isn't a whole number, stops the completion.
 async function completeStockTaking() {
   if (countingStatus.value === "Completed") return;
+  if (rawItems.some(row => row._countError)) {
+    alert("Some counts aren't whole numbers. Fix the rows marked, then complete again.");
+    return;
+  }
+  const unsaved = new Set(updateTimers.keys());
+  for (const timer of updateTimers.values()) clearTimeout(timer);
+  updateTimers.clear();
+  for (const row of rawItems) {
+    if (row._dirty?.size > 0 || row._saveError) unsaved.add(row.product_id);
+  }
+  const rows = [...unsaved].map(pid => rawItems.find(i => i.product_id === pid)).filter(Boolean);
+  rows.forEach(sendUpdate);
+  const saved = await Promise.all([...inFlight.values()]);
+  if (countingStatus.value === "Completed") return;
+  if (saved.includes(false)) {
+    alert("Some counts weren't saved. Check the rows marked \"Not saved\", then complete again.");
+    return;
+  }
   try {
     const res = await csrfFetch(`${API}/stock-taking/api/${countingId.value}`, { method: "POST" });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || "Failed to complete");
+      const { message, code } = await readError(res, "Couldn't complete the stock taking");
+      // Someone else completed it first: show it as completed.
+      if (code === "not_in_progress") {
+        handleCompleted();
+        return;
+      }
+      throw new Error(message);
     }
-    countingStatus.value = "Completed";
-    stopTimeAgoTimer();
-    closeWebSocket();
+    markCompleted();
   } catch (e) {
     alert(e.message);
   }
@@ -615,13 +794,13 @@ function initWebSocket(id) {
       if (msg.type === "stock_item_update") {
         const server = msg.data;
         const local = rawItems.find(i => i.product_id === server.product_id);
-        if (local) {
+        // A row with typing or a save on its way keeps what was typed.
+        if (local && !isPending(local)) {
           Object.assign(local, server);
           rebuildItems();
         }
       } else if (msg.type === "stock_taking_complete") {
-        countingStatus.value = "Completed";
-        closeWebSocket();
+        handleCompleted();
       }
     } catch {}
   };
@@ -669,11 +848,11 @@ async function refreshCounts(id) {
     const byProduct = new Map((data.items || []).map(i => [i.product_id, i]));
     for (const local of rawItems) {
       const server = byProduct.get(local.product_id);
-      if (server && !updateTimers.has(local.product_id)) Object.assign(local, server);
+      if (server && !isPending(local)) Object.assign(local, server);
     }
     rebuildItems();
-    countingStatus.value = data.stock_taking_data.status;
-    if (countingStatus.value === "Completed") closeWebSocket();
+    if (data.stock_taking_data.status === "Completed") handleCompleted();
+    else countingStatus.value = data.stock_taking_data.status;
   } catch {}
 }
 
@@ -756,8 +935,7 @@ onUnmounted(() => {
   pageClosed = true;
   stopTimeAgoTimer();
   closeWebSocket();
-  for (const t of updateTimers.values()) clearTimeout(t);
-  updateTimers.clear();
+  flushWaitingSaves();
 });
 </script>
 

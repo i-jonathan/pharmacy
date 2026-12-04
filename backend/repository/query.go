@@ -322,21 +322,26 @@ const createStockTakingQuery = `
 	VALUES ($1, $2, $3)
 	RETURNING id;
 `
-const createStockTakingItemQuery = `
-	INSERT INTO stock_taking_item
-	(stock_taking_id, product_id, snapshot_quantity)
-	VALUES ($1, $2, $3)
-	RETURNING id;
+const saveStockTakingItemQuery = `
+	INSERT INTO stock_taking_item (
+		stock_taking_id, product_id, snapshot_quantity, dispensary_count, store_count, notes,
+		last_updated_by_id, last_updated_at
+	)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+	ON CONFLICT (stock_taking_id, product_id) DO UPDATE SET
+		snapshot_quantity = EXCLUDED.snapshot_quantity,
+		dispensary_count = EXCLUDED.dispensary_count,
+		store_count = EXCLUDED.store_count,
+		notes = EXCLUDED.notes,
+		last_updated_by_id = EXCLUDED.last_updated_by_id,
+		last_updated_at = EXCLUDED.last_updated_at
 `
-const updateStockTakingItemQuery = `
-	UPDATE stock_taking_item
-	SET
-	    dispensary_count = $1,
-	    store_count = $2,
-	    notes = $3,
-	    last_updated_by_id = $4,
-	    last_updated_at = NOW()
-	WHERE id = $5
+const countedStockTakingItemsQuery = `
+	SELECT product_id, id AS stock_taking_item_id, snapshot_quantity, dispensary_count,
+		store_count
+	FROM stock_taking_item
+	WHERE stock_taking_id = $1 AND (dispensary_count IS NOT NULL OR store_count IS NOT NULL)
+	ORDER BY product_id
 `
 const getStockTakingByIDQuery = `
 	SELECT
@@ -360,7 +365,10 @@ var getStockTakingItemsQuery = `
 	    p.name AS product_name,
 	    p.manufacturer,
 	    c.name AS category,
-	    COALESCE(sti.snapshot_quantity, ` + fmt.Sprintf(productStockSQL, "p.id") + `) AS snapshot_quantity,
+	    -- A row without a count (none yet, or only a note) shows today's stock.
+	    CASE WHEN sti.dispensary_count IS NULL AND sti.store_count IS NULL
+	        THEN ` + fmt.Sprintf(productStockSQL, "p.id") + `
+	        ELSE sti.snapshot_quantity END AS snapshot_quantity,
 	    sti.dispensary_count,
 	    sti.store_count,
 	    COALESCE(p.current_expiry, MIN(pb.expiry_date)) AS earliest_expiry,
@@ -402,12 +410,11 @@ const checkIfActiveStockTaking = `
 	);
 `
 
-var currentProductStockQuery = `SELECT ` + fmt.Sprintf(productStockSQL, "$1") + ` AS stock`
-
 const getStockTakingItemByProductIDQuery = `
-	SELECT * from stock_taking_item
-	WHERE stock_taking_id = $1
-	AND product_id = $2;
+	SELECT id, stock_taking_id, product_id, snapshot_quantity, dispensary_count, store_count,
+		COALESCE(last_updated_by_id, 0) AS last_updated_by_id, COALESCE(notes, '') AS notes
+	FROM stock_taking_item
+	WHERE stock_taking_id = $1 AND product_id = $2
 `
 const updateProductCurrentExpiry = `
 	UPDATE product

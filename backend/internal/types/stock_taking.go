@@ -1,6 +1,9 @@
 package types
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type StockTakingItemData struct {
 	ProductID         int        `db:"product_id" json:"product_id"`
@@ -35,14 +38,35 @@ type StockTakingResponse struct {
 	Permissions     map[string]bool  `json:"permissions"` // temporary until login page moves to vue
 }
 
+// StockTakingItemCount is one save from the dashboard. A count sent as a number sets it, one sent
+// as null clears it (DispensarySent/StoreSent tell null from left out), and one left out keeps
+// what is stored.
 type StockTakingItemCount struct {
 	StockTakingID   int     `json:"stock_taking_id"`
 	ProductID       int     `json:"product_id"`
 	DispensaryCount *int    `json:"dispensary_count,omitempty"`
 	StoreCount      *int    `json:"store_count,omitempty"`
+	DispensarySent  bool    `json:"-"`
+	StoreSent       bool    `json:"-"`
 	UpdatedExpiry   *string `json:"updated_expiry"`
 	Notes           *string `json:"notes"`
-	UpdatedByID     int
+	UpdatedByID     int     `json:"-"`
+}
+
+func (c *StockTakingItemCount) UnmarshalJSON(data []byte) error {
+	type plain StockTakingItemCount
+	var body plain
+	if err := json.Unmarshal(data, &body); err != nil {
+		return err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+	_, body.DispensarySent = keys["dispensary_count"]
+	_, body.StoreSent = keys["store_count"]
+	*c = StockTakingItemCount(body)
+	return nil
 }
 
 type StockTakingListItem struct {

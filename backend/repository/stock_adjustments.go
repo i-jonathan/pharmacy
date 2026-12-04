@@ -55,6 +55,7 @@ func (r *repo) ProductsInActiveStockTakingTx(
 		FROM stock_taking_item sti
 		JOIN stock_taking st ON st.id = sti.stock_taking_id
 		WHERE st.status = 'in_progress' AND sti.product_id = ANY($1)
+			AND (sti.dispensary_count IS NOT NULL OR sti.store_count IS NOT NULL)
 		ORDER BY sti.product_id`, pq.Array(productIDs))
 	return ids, err
 }

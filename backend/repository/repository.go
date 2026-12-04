@@ -211,11 +211,16 @@ type StockTakingRepository interface {
 	GetStockTaking(ctx context.Context, stockTakingID int) (model.StockTaking, error)
 	GetStockTakingItems(ctx context.Context, stockTakingID int) (types.StockTakingItems, error)
 	HasActiveStockTaking(ctx context.Context) (bool, error)
-	FetchCurrentStockLevel(ctx context.Context, productID int) (int, error)
-	FetchStockTakingItem(ctx context.Context, stockTakingID, productID int) (*model.StockTakingItem, error)
-	CreateStockTakingItem(ctx context.Context, item *model.StockTakingItem) (int, error)
-	UpdateStockTakingItem(ctx context.Context, item *model.StockTakingItem) error
-	UpdateProductCurrentExpiry(ctx context.Context, productID int, currentExpiry *time.Time) error
+	LockStockTakingTx(
+		ctx context.Context, tx *sqlx.Tx, stockTakingID int, forUpdate bool,
+	) (model.StockTakingStatus, error)
+	FetchStockTakingItemTx(
+		ctx context.Context, tx *sqlx.Tx, stockTakingID, productID int,
+	) (*model.StockTakingItem, error)
+	SaveStockTakingItemTx(ctx context.Context, tx *sqlx.Tx, item model.StockTakingItem) error
+	CountedStockTakingItemsTx(
+		ctx context.Context, tx *sqlx.Tx, stockTakingID int,
+	) ([]types.StockTakingItemData, error)
 	CompleteStockTakingTx(ctx context.Context, tx *sqlx.Tx, stockTakingID, userID int) error
 	ListAllStockTakings(ctx context.Context) ([]model.StockTaking, error)
 }
