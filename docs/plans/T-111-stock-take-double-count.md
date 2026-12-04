@@ -93,6 +93,14 @@ Known limit with (a): if the dispensary is counted at 10:00, a sale happens, and
 - Live updates and refreshes skip rows with typing or a save on its way. Leaving a count sends its waiting saves.
 - The save replies with the saved row, so System and Var are right without the live connection.
 
+### Added after the fourth review (owner approved 2026-12-04)
+- Complete also resends rows whose save failed (they keep their changes), and a completion marks them as lost.
+- A row's saves go out one after another, so a quick correction can't be overtaken by the save before it.
+- A reply for a stock taking the page has left is ignored, so it can't mark the one open now as completed.
+- The note is sent only when edited, like the counts.
+- The store box unlocks when anyone has counted the dispensary.
+- A count that isn't a whole number is refused on the row ("Counts are whole numbers.") and not sent.
+
 ## Steps
 1. `calculateStockDifference` skips items with no counts. Unit test in `service/helpers_test.go` (or the existing helpers test file).
 2. Repository Tx methods plus `*int` counts on the model. Covered through the integration tests below.

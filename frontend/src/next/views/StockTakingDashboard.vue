@@ -177,9 +177,9 @@
                     <div class="text-xs sm:text-sm font-medium text-foreground leading-tight">{{ row.product_name }}</div>
                     <div v-if="row.manufacturer" class="text-xs sm:text-xs text-muted-foreground">{{ row.manufacturer }}</div>
                     <div v-if="row.last_updated_by" class="text-xs text-muted-foreground/60">by {{ row.last_updated_by }} {{ row._timeAgoStr || '' }}</div>
-                    <div v-if="row._saveError" class="text-xs text-destructive" role="alert">
-                      {{ row._saveError }}
-                      <button v-if="countingStatus !== 'Completed'" type="button" class="font-medium underline" @click="sendUpdate(row)">Retry</button>
+                    <div v-if="row._countError || row._saveError" class="text-xs text-destructive" role="alert">
+                      {{ row._countError || row._saveError }}
+                      <button v-if="countingStatus !== 'Completed' && !row._countError" type="button" class="font-medium underline" @click="sendUpdate(row)">Retry</button>
                     </div>
                   </td>
                   <td class="px-2.5 py-2.5 text-center text-xs font-mono text-muted-foreground">{{ row.snapshot_quantity ?? '—' }}</td>
@@ -187,7 +187,7 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.dispensary_count"
-                      @input="row.dispensary_count = countFromInput($event.target.value); row._dispEntered = true; markDirty(row, 'dispensary_count'); queueUpdate(row)"
+                      @input="onCountInput(row, 'dispensary_count', $event.target.value)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.dispensary_count !== row.snapshot_quantity }"
@@ -198,11 +198,11 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.store_count"
-                      @input="row.store_count = countFromInput($event.target.value); markDirty(row, 'store_count'); queueUpdate(row)"
+                      @input="onCountInput(row, 'store_count', $event.target.value)"
                       type="number" min="0"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs text-center border border-border rounded-md bg-background outline-none font-mono"
                       :class="{ 'border-ring/50 font-semibold': row.store_count !== row.snapshot_quantity }"
-                      :disabled="!row._dispEntered"
+                      :disabled="!row._dispEntered && row.dispensary_count == null"
                     />
                     <span v-else class="text-xs font-mono text-foreground block text-center">{{ row.store_count ?? '—' }}</span>
                   </td>
@@ -223,7 +223,7 @@
                     <input
                       v-if="countingStatus !== 'Completed'"
                       :value="row.notes"
-                      @input="row.notes = $event.target.value; queueUpdate(row)"
+                      @input="row.notes = $event.target.value; markDirty(row, 'notes'); queueUpdate(row)"
                       type="text"
                       class="no-spinners w-full px-1.5 py-1.5 text-xs border border-border rounded-md bg-background outline-none"
                       placeholder="—"
@@ -332,7 +332,8 @@ const liveProblem = ref("");
 // Loading this count's address sends a signed-out browser to sign in and back to the count.
 const signInHref = computed(() => `/app/stock-taking/${countingId.value}`);
 let updateTimers = new Map();
-// Saves on their way to the server, by product id (each resolves to true when saved).
+// The last save on its way to the server, by product id (it resolves to true when saved). A row's
+// saves go out one after another, so the server applies them in the order they were typed.
 const inFlight = new Map();
 // Products whose count was lost because the stock taking was completed first; marked after the
 // one reload that follows a completion.
@@ -522,6 +523,9 @@ function closeStockTaking() {
   reconnectDelay = 3000;
   failedConnects = 0;
   lostSaves.clear();
+  // Saves sent on leaving finish on their own; their replies no longer touch this page's state.
+  inFlight.clear();
+  completionReload = null;
   connectedOnce = false;
 }
 
@@ -578,9 +582,26 @@ function countFromInput(value) {
   return value === "" ? null : Math.max(0, num(value));
 }
 
-// A row remembers which counts the user changed since its last save, and a save sends only
-// those: a count left out keeps what the server has, so a page that hasn't seen someone else's
-// count can't clear it (an emptied box is sent as null, which clears it).
+// A count that isn't a whole number is not saved: the row says why, and Complete waits for it.
+function onCountInput(row, field, value) {
+  if (value !== "" && !Number.isInteger(Number(value))) {
+    row._countError = "Counts are whole numbers.";
+    if (updateTimers.has(row.product_id)) clearTimeout(updateTimers.get(row.product_id));
+    updateTimers.delete(row.product_id);
+    displayItems.value = displayItems.value.slice();
+    return;
+  }
+  row._countError = "";
+  row[field] = countFromInput(value);
+  if (field === "dispensary_count") row._dispEntered = true;
+  markDirty(row, field);
+  queueUpdate(row);
+}
+
+// A row remembers which counts (and whether the note) the user changed since its last save, and a
+// save sends only those: a field left out keeps what the server has, so a page that hasn't seen
+// someone else's count or note can't clear it (an emptied count box is sent as null, which clears
+// it).
 function markDirty(row, field) {
   if (!row._dirty) row._dirty = new Set();
   row._dirty.add(field);
@@ -588,14 +609,17 @@ function markDirty(row, field) {
 
 // A save, a save on its way, or changed counts not yet sent: live updates must not overwrite it.
 function isPending(row) {
-  return updateTimers.has(row.product_id) || inFlight.has(row.product_id) || row._dirty?.size > 0;
+  return updateTimers.has(row.product_id) || inFlight.has(row.product_id) ||
+    row._dirty?.size > 0 || !!row._countError;
 }
 
 // A count the server refused stays on the row with the reason and a Retry; it is not marked as
-// saved. Returns true when saved.
+// saved. Returns true when saved. A save waits for the row's previous one to be answered.
 function sendUpdate(item) {
   const pid = item.product_id;
-  const request = saveRow(item, countingId.value);
+  const stockTakingId = countingId.value;
+  const previous = inFlight.get(pid) || Promise.resolve(true);
+  const request = previous.catch(() => false).then(() => saveRow(item, stockTakingId));
   inFlight.set(pid, request);
   request.finally(() => {
     if (inFlight.get(pid) === request) inFlight.delete(pid);
@@ -608,9 +632,10 @@ async function saveRow(item, stockTakingId) {
   item._dirty = new Set(); // counts typed from now on belong to the next save
   const body = {
     updated_expiry: item._expiry ? item._expiry.split("T")[0] || item._expiry.slice(0, 10) : null,
-    notes: item.notes || "",
   };
-  for (const field of dirty) body[field] = item[field] ?? null;
+  for (const field of dirty) {
+    body[field] = field === "notes" ? item.notes || "" : item[field] ?? null;
+  }
   const unsent = () => { for (const field of dirty) item._dirty.add(field); };
   try {
     const res = await csrfFetch(`${API}/stock-taking/api/${stockTakingId}/item/${item.product_id}`, {
@@ -618,6 +643,9 @@ async function saveRow(item, stockTakingId) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    // The user has left this stock taking (or the page): its rows are no longer shown, and a
+    // refusal must not touch the stock taking open now.
+    if (stockTakingId !== countingId.value) return res.ok;
     if (!res.ok) {
       const { message, code } = await readError(res, "Couldn't save this count");
       unsent();
@@ -648,6 +676,7 @@ async function saveRow(item, stockTakingId) {
   } catch (e) {
     console.error("Update error:", e);
     unsent();
+    if (stockTakingId !== countingId.value) return false;
     item._saveError = "Not saved: check the connection, then retry.";
     displayItems.value = displayItems.value.slice();
     return false;
@@ -662,17 +691,24 @@ function handleCompleted() {
     lostSaves.add(pid);
   }
   updateTimers.clear();
+  // Counts whose save failed (or never went) are lost too.
+  for (const row of rawItems) {
+    if (row._dirty?.size > 0 || row._countError) lostSaves.add(row.product_id);
+  }
   markCompleted();
   if (!completionReload) completionReload = reloadAfterCompletion();
   return completionReload;
 }
 
 async function reloadAfterCompletion() {
+  const id = countingId.value;
   await Promise.allSettled([...inFlight.values()]);
-  await loadStockTaking(countingId.value);
-  for (const row of rawItems) {
-    if (lostSaves.has(row.product_id)) {
-      row._saveError = "Not saved: the stock taking was completed before this count was saved.";
+  if (countingId.value === id) {
+    await loadStockTaking(id);
+    for (const row of rawItems) {
+      if (lostSaves.has(row.product_id)) {
+        row._saveError = "Not saved: the stock taking was completed before this count was saved.";
+      }
     }
   }
   lostSaves.clear();
@@ -686,16 +722,24 @@ function markCompleted() {
   closeWebSocket();
 }
 
-// Complete first sends every save still waiting and waits for those on their way, so a count
-// typed just before pressing Complete is part of it; any refused save stops the completion.
+// Complete first sends every save still waiting, and again every count whose save failed, and
+// waits for those on their way, so a count typed just before pressing Complete is part of it; any
+// refused save, or a count that isn't a whole number, stops the completion.
 async function completeStockTaking() {
   if (countingStatus.value === "Completed") return;
-  const onTheirWay = [...inFlight.values()];
-  const waiting = [...updateTimers.keys()];
-  for (const pid of waiting) clearTimeout(updateTimers.get(pid));
+  if (rawItems.some(row => row._countError)) {
+    alert("Some counts aren't whole numbers. Fix the rows marked, then complete again.");
+    return;
+  }
+  const unsaved = new Set(updateTimers.keys());
+  for (const timer of updateTimers.values()) clearTimeout(timer);
   updateTimers.clear();
-  const rows = waiting.map(pid => rawItems.find(i => i.product_id === pid)).filter(Boolean);
-  const saved = await Promise.all([...onTheirWay, ...rows.map(sendUpdate)]);
+  for (const row of rawItems) {
+    if (row._dirty?.size > 0 || row._saveError) unsaved.add(row.product_id);
+  }
+  const rows = [...unsaved].map(pid => rawItems.find(i => i.product_id === pid)).filter(Boolean);
+  rows.forEach(sendUpdate);
+  const saved = await Promise.all([...inFlight.values()]);
   if (countingStatus.value === "Completed") return;
   if (saved.includes(false)) {
     alert("Some counts weren't saved. Check the rows marked \"Not saved\", then complete again.");
