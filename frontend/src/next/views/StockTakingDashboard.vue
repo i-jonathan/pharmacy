@@ -155,7 +155,7 @@
                 <th class="text-center font-semibold text-muted-foreground uppercase tracking-wider px-2.5 py-2.5 w-24">Disp.</th>
                 <th class="text-center font-semibold text-muted-foreground uppercase tracking-wider px-2.5 py-2.5 w-24">Store</th>
                 <th v-if="showQuantityAndVariance" class="text-right font-semibold text-muted-foreground uppercase tracking-wider px-2.5 py-2.5 w-20">Var</th>
-                <th class="text-center font-semibold text-muted-foreground uppercase tracking-wider px-2.5 py-2.5 w-32">Expiry</th>
+                <th class="text-center font-semibold text-muted-foreground uppercase tracking-wider px-2.5 py-2.5 w-32">{{ countingStatus === 'Completed' ? 'Expiry (now)' : 'Expiry' }}</th>
                 <th class="text-center font-semibold text-muted-foreground uppercase tracking-wider px-2.5 py-2.5 w-28">Notes</th>
               </tr>
             </thead>
@@ -211,13 +211,13 @@
                     <select
                       v-if="countingStatus !== 'Completed'"
                       v-model="row._expiry"
-                      @change="queueUpdate(row)"
+                      @change="markDirty(row, 'expiry'); queueUpdate(row)"
                       class="w-full text-xs text-center border border-border rounded-md bg-background outline-none px-1 py-1.5"
                     >
-                      <option :value="null" selected>—</option>
+                      <option :value="null" :disabled="!!row.current_expiry">—</option>
                       <option v-for="d in (row.expiry_options || [])" :key="d" :value="d">{{ formatMonthYear(d) }}</option>
                     </select>
-                    <span v-else class="text-xs text-center text-muted-foreground">{{ formatMonthYear(row._expiry || row.earliest_expiry) }}</span>
+                    <span v-else class="text-xs text-center text-muted-foreground">{{ formatMonthYear(row._expiry) }}</span>
                   </td>
                   <td class="px-2.5 py-2.5">
                     <input
@@ -349,8 +349,9 @@ const displayItems = ref([]);
 function rebuildItems() {
   const items = [];
   for (const item of rawItems) {
+    // The box shows the expiry stored on the product (what the expiry alerts use), "—" when none.
     if (item._expiry === undefined) {
-      item._expiry = item.earliest_expiry || null;
+      item._expiry = item.current_expiry || null;
     }
     if (item._dispEntered === undefined) {
       item._dispEntered = item.dispensary_count !== null && item.dispensary_count !== undefined && item.dispensary_count !== "";
@@ -607,6 +608,13 @@ function markDirty(row, field) {
   row._dirty.add(field);
 }
 
+// A row as the server has it, applied to a row with nothing pending: its expiry box follows the
+// stored expiry too, so someone else's change shows (and is never written back).
+function applyServerRow(row, server) {
+  Object.assign(row, server);
+  row._expiry = server.current_expiry || null;
+}
+
 // A save, a save on its way, or changed counts not yet sent: live updates must not overwrite it.
 function isPending(row) {
   return updateTimers.has(row.product_id) || inFlight.has(row.product_id) ||
@@ -630,13 +638,23 @@ function sendUpdate(item) {
 async function saveRow(item, stockTakingId) {
   const dirty = item._dirty || new Set();
   item._dirty = new Set(); // counts typed from now on belong to the next save
-  const body = {
-    updated_expiry: item._expiry ? item._expiry.split("T")[0] || item._expiry.slice(0, 10) : null,
-  };
+  const body = {};
   for (const field of dirty) {
-    body[field] = field === "notes" ? item.notes || "" : item[field] ?? null;
+    if (field === "expiry") {
+      // "—" can only be chosen when nothing is stored (an expiry can't be cleared here), so it
+      // sends nothing.
+      if (item._expiry) body.updated_expiry = item._expiry.slice(0, 10);
+    } else {
+      body[field] = field === "notes" ? item.notes || "" : item[field] ?? null;
+    }
   }
   const unsent = () => { for (const field of dirty) item._dirty.add(field); };
+  // Nothing to send (for example "—" on a product with no expiry): no request, no empty row.
+  if (Object.keys(body).length === 0) {
+    item._saveError = "";
+    displayItems.value = displayItems.value.slice();
+    return true;
+  }
   try {
     const res = await csrfFetch(`${API}/stock-taking/api/${stockTakingId}/item/${item.product_id}`, {
       method: "POST",
@@ -666,7 +684,7 @@ async function saveRow(item, stockTakingId) {
     // The saved row carries the new System figure (the snapshot is retaken when a count changes);
     // more typing since this save went out keeps what was typed.
     if (data.item && !updateTimers.has(item.product_id) && !(item._dirty.size > 0)) {
-      Object.assign(item, data.item);
+      applyServerRow(item, data.item);
     }
     // Optimistically set last_updated so the time-ago text updates immediately
     // rather than waiting for the WebSocket echo.
@@ -707,7 +725,7 @@ async function reloadAfterCompletion() {
     await loadStockTaking(id);
     for (const row of rawItems) {
       if (lostSaves.has(row.product_id)) {
-        row._saveError = "Not saved: the stock taking was completed before this count was saved.";
+        row._saveError = "Not saved: the stock taking was completed before this change was saved.";
       }
     }
   }
@@ -796,7 +814,7 @@ function initWebSocket(id) {
         const local = rawItems.find(i => i.product_id === server.product_id);
         // A row with typing or a save on its way keeps what was typed.
         if (local && !isPending(local)) {
-          Object.assign(local, server);
+          applyServerRow(local, server);
           rebuildItems();
         }
       } else if (msg.type === "stock_taking_complete") {
@@ -848,7 +866,7 @@ async function refreshCounts(id) {
     const byProduct = new Map((data.items || []).map(i => [i.product_id, i]));
     for (const local of rawItems) {
       const server = byProduct.get(local.product_id);
-      if (server && !isPending(local)) Object.assign(local, server);
+      if (server && !isPending(local)) applyServerRow(local, server);
     }
     rebuildItems();
     if (data.stock_taking_data.status === "Completed") handleCompleted();
