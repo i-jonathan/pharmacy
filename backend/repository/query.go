@@ -371,7 +371,6 @@ var getStockTakingItemsQuery = `
 	        ELSE sti.snapshot_quantity END AS snapshot_quantity,
 	    sti.dispensary_count,
 	    sti.store_count,
-	    COALESCE(p.current_expiry, MIN(pb.expiry_date)) AS earliest_expiry,
 	    ARRAY(SELECT DISTINCT unnest(
 	        ARRAY_AGG(DISTINCT pb.expiry_date) FILTER (WHERE pb.expiry_date IS NOT NULL)
 	        || CASE WHEN p.current_expiry IS NOT NULL THEN ARRAY[p.current_expiry] ELSE ARRAY[]::date[] END

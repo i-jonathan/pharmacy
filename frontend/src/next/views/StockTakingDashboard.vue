@@ -211,7 +211,7 @@
                     <select
                       v-if="countingStatus !== 'Completed'"
                       v-model="row._expiry"
-                      @change="markDirty(row, 'expiry'); queueUpdate(row)"
+                      @change="onExpiryChange(row)"
                       class="w-full text-xs text-center border border-border rounded-md bg-background outline-none px-1 py-1.5"
                     >
                       <option :value="null" :disabled="!!row.current_expiry">—</option>
@@ -608,6 +608,13 @@ function markDirty(row, field) {
   row._dirty.add(field);
 }
 
+// Going back to "—" on a product with no expiry is no change at all; any other pick is saved.
+function onExpiryChange(row) {
+  if (!row._expiry && !row.current_expiry) row._dirty?.delete("expiry");
+  else markDirty(row, "expiry");
+  queueUpdate(row);
+}
+
 // A row as the server has it, applied to a row with nothing pending: its expiry box follows the
 // stored expiry too, so someone else's change shows (and is never written back).
 function applyServerRow(row, server) {
@@ -651,6 +658,8 @@ async function saveRow(item, stockTakingId) {
   const unsent = () => { for (const field of dirty) item._dirty.add(field); };
   // Nothing to send (for example "—" on a product with no expiry): no request, no empty row.
   if (Object.keys(body).length === 0) {
+    // "—" picked after a date was saved: the box goes back to the stored date.
+    if (!(item._dirty.size > 0)) item._expiry = item.current_expiry || null;
     item._saveError = "";
     displayItems.value = displayItems.value.slice();
     return true;
@@ -685,6 +694,9 @@ async function saveRow(item, stockTakingId) {
     // more typing since this save went out keeps what was typed.
     if (data.item && !updateTimers.has(item.product_id) && !(item._dirty.size > 0)) {
       applyServerRow(item, data.item);
+    } else if (data.item) {
+      // Still typing: keep what was typed, but know the stored expiry ("—" is then disabled).
+      item.current_expiry = data.item.current_expiry;
     }
     // Optimistically set last_updated so the time-ago text updates immediately
     // rather than waiting for the WebSocket echo.
@@ -775,6 +787,8 @@ async function completeStockTaking() {
       throw new Error(message);
     }
     markCompleted();
+    // Show what was posted and today's expiries ("Expiry (now)").
+    await loadStockTaking(countingId.value);
   } catch (e) {
     alert(e.message);
   }

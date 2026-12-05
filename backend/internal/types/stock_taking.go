@@ -6,17 +6,16 @@ import (
 )
 
 type StockTakingItemData struct {
-	ProductID         int        `db:"product_id" json:"product_id"`
-	StockTakingItemID *int       `db:"stock_taking_item_id" json:"stock_taking_item_id"`
-	SnapshotQuantity  *int       `db:"snapshot_quantity" json:"snapshot_quantity"`
-	DispensaryCount   *int       `db:"dispensary_count" json:"dispensary_count"`
-	StoreCount        *int       `db:"store_count" json:"store_count"`
-	ProductName       string     `db:"product_name" json:"product_name"`
-	Manufacturer      string     `db:"manufacturer" json:"manufacturer"`
-	Category          string     `db:"category" json:"category"`
-	Notes             *string    `db:"notes" json:"notes"`
-	LastUpdatedBy     *string    `db:"last_updated_by" json:"last_updated_by"`
-	EarliestExpiry    *time.Time `db:"earliest_expiry" json:"earliest_expiry"`
+	ProductID         int     `db:"product_id" json:"product_id"`
+	StockTakingItemID *int    `db:"stock_taking_item_id" json:"stock_taking_item_id"`
+	SnapshotQuantity  *int    `db:"snapshot_quantity" json:"snapshot_quantity"`
+	DispensaryCount   *int    `db:"dispensary_count" json:"dispensary_count"`
+	StoreCount        *int    `db:"store_count" json:"store_count"`
+	ProductName       string  `db:"product_name" json:"product_name"`
+	Manufacturer      string  `db:"manufacturer" json:"manufacturer"`
+	Category          string  `db:"category" json:"category"`
+	Notes             *string `db:"notes" json:"notes"`
+	LastUpdatedBy     *string `db:"last_updated_by" json:"last_updated_by"`
 	// CurrentExpiry is the expiry stored on the product (the one the expiry alerts use), nil when
 	// none is.
 	CurrentExpiry *time.Time `db:"current_expiry" json:"current_expiry"`

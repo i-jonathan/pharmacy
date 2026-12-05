@@ -63,6 +63,12 @@ I'm not proposing a stale-page check here (send the expiry the page showed, 409 
   - A save with nothing to send clears the row's "Not saved".
   - The completed view's column reads "Expiry (now)".
   - Left as known: the box doesn't follow expiries changed by receipts or adjustments until that row is saved or the page reloads. Pushing those to the page is added to T-157.
+- Third review (owner approved 2026-12-05):
+  - Every saved reply updates the row's stored expiry, even while typing, so "—" is disabled once a date is saved. A save with nothing to send puts the box back to the stored date.
+  - Going back to "—" on a product with no expiry is no change, so a completion doesn't mark it lost.
+  - The page reloads after its own Complete, so "Expiry (now)" is today's.
+  - The unused `earliest_expiry` is gone from the items read.
+  - The audit test compares dates safely, and a new test covers a product going from no expiry to a date.
 
 ## Steps
 1. Server, with TDD: integration tests in `service/stock_taking_integration_test.go`:

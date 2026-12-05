@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -495,18 +496,7 @@ func TestAnExpiryChangedInAStockTakeIsAudited(t *testing.T) {
 	if len(audits) != 1 {
 		t.Fatalf("%d audit entries, want 1", len(audits))
 	}
-	var details struct {
-		From          string `json:"from"`
-		To            string `json:"to"`
-		StockTakingID int    `json:"stock_taking_id"`
-	}
-	if err := json.Unmarshal([]byte(audits[0]), &details); err != nil {
-		t.Fatal(err)
-	}
-	if details.From[:10] != "2027-05-01" || details.To[:10] != "2027-09-01" ||
-		details.StockTakingID != st.id {
-		t.Fatalf("audit details %s", audits[0])
-	}
+	st.checkExpiryAudit(t, audits[0], "2027-05-01", "2027-09-01")
 
 	st.saveExpiry(t, pid, "2027-09-01")
 	if n := len(st.expiryAudits(t, pid)); n != 1 {
@@ -544,4 +534,41 @@ func TestTheItemsShowTheStoredExpiry(t *testing.T) {
 	if seen != 2 {
 		t.Fatal("products missing from the items")
 	}
+}
+
+// checkExpiryAudit checks an expiry_changed entry: from ("" for none), to and the stock taking.
+func (st *stockTake) checkExpiryAudit(t *testing.T, audit, from, to string) {
+	t.Helper()
+	var details struct {
+		From          *string `json:"from"`
+		To            *string `json:"to"`
+		StockTakingID int     `json:"stock_taking_id"`
+	}
+	if err := json.Unmarshal([]byte(audit), &details); err != nil {
+		t.Fatal(err)
+	}
+	day := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return strings.SplitN(*s, "T", 2)[0]
+	}
+	if day(details.From) != from || day(details.To) != to || details.StockTakingID != st.id {
+		t.Fatalf("audit details %s, want from %q to %q", audit, from, to)
+	}
+}
+
+// A product with no expiry gets the one read off the shelf, audited as from none.
+func TestAnExpirySetOnAProductWithoutOneIsAudited(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Zinc", 20)
+	st.saveExpiry(t, pid, "2027-09-01")
+	if got := st.expiry(t, pid); got != "2027-09-01" {
+		t.Fatalf("expiry %q, want 2027-09-01", got)
+	}
+	audits := st.expiryAudits(t, pid)
+	if len(audits) != 1 {
+		t.Fatalf("%d audit entries, want 1", len(audits))
+	}
+	st.checkExpiryAudit(t, audits[0], "", "2027-09-01")
 }
