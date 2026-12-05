@@ -415,3 +415,133 @@ func TestASaveWithoutCountsKeepsSomeoneElsesCount(t *testing.T) {
 		t.Fatal("a save without counts changed the stored counts")
 	}
 }
+
+// saveExpiry sends a count with an expiry, as the dashboard does after the expiry box is changed.
+func (st *stockTake) saveExpiry(t *testing.T, productID int, expiry string) {
+	t.Helper()
+	err := st.takes.UpdateStockTakingItemCount(st.ctx, types.StockTakingItemCount{
+		StockTakingID: st.id, ProductID: productID, UpdatedByID: st.uid,
+		DispensaryCount: intp(5), UpdatedExpiry: strp(expiry),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (st *stockTake) setExpiry(t *testing.T, productID int, expiry string) {
+	t.Helper()
+	if _, err := st.db.Exec(
+		`UPDATE product SET current_expiry = $2 WHERE id = $1`, productID, expiry,
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (st *stockTake) expiry(t *testing.T, productID int) string {
+	t.Helper()
+	var expiry *string
+	if err := st.db.Get(&expiry,
+		`SELECT to_char(current_expiry, 'YYYY-MM-DD') FROM product WHERE id = $1`, productID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if expiry == nil {
+		return ""
+	}
+	return *expiry
+}
+
+func (st *stockTake) expiryAudits(t *testing.T, productID int) []string {
+	t.Helper()
+	var details []string
+	if err := st.db.Select(&details, `SELECT details::text FROM audit_log
+		WHERE entity_type = 'product' AND entity_id = $1 AND action = 'expiry_changed'
+		ORDER BY id`, productID); err != nil {
+		t.Fatal(err)
+	}
+	return details
+}
+
+// A count or note saved without an expiry leaves the product's expiry as it is, set or not. This
+// guards the server side only: T-158's overwrite came from the dashboard sending the expiry on
+// every save, which is checked in the browser (there are no JS tests).
+func TestASaveWithoutAnExpiryLeavesTheExpiryAlone(t *testing.T) {
+	st := newStockTake(t)
+	set := st.stocked(t, "Panadol", 20)
+	st.setExpiry(t, set, "2027-05-01")
+	empty := st.stocked(t, "Zinc", 20)
+	st.mustSave(t, set, intp(10), nil, "")
+	st.mustSave(t, empty, nil, nil, "top shelf")
+	if got := st.expiry(t, set); got != "2027-05-01" {
+		t.Fatalf("expiry %q, want 2027-05-01", got)
+	}
+	if got := st.expiry(t, empty); got != "" {
+		t.Fatalf("expiry %q, want none", got)
+	}
+}
+
+// A changed expiry is saved with an audit entry of what it replaced; the same date again writes
+// nothing.
+func TestAnExpiryChangedInAStockTakeIsAudited(t *testing.T) {
+	st := newStockTake(t)
+	pid := st.stocked(t, "Panadol", 20)
+	st.setExpiry(t, pid, "2027-05-01")
+
+	st.saveExpiry(t, pid, "2027-09-01")
+	if got := st.expiry(t, pid); got != "2027-09-01" {
+		t.Fatalf("expiry %q, want 2027-09-01", got)
+	}
+	audits := st.expiryAudits(t, pid)
+	if len(audits) != 1 {
+		t.Fatalf("%d audit entries, want 1", len(audits))
+	}
+	var details struct {
+		From          string `json:"from"`
+		To            string `json:"to"`
+		StockTakingID int    `json:"stock_taking_id"`
+	}
+	if err := json.Unmarshal([]byte(audits[0]), &details); err != nil {
+		t.Fatal(err)
+	}
+	if details.From[:10] != "2027-05-01" || details.To[:10] != "2027-09-01" ||
+		details.StockTakingID != st.id {
+		t.Fatalf("audit details %s", audits[0])
+	}
+
+	st.saveExpiry(t, pid, "2027-09-01")
+	if n := len(st.expiryAudits(t, pid)); n != 1 {
+		t.Fatalf("the same expiry again wrote %d audit entries, want 1 in all", n)
+	}
+}
+
+// The items carry the expiry actually stored, so the dashboard can show "—" when there is none.
+func TestTheItemsShowTheStoredExpiry(t *testing.T) {
+	st := newStockTake(t)
+	set := st.stocked(t, "Panadol", 20)
+	st.setExpiry(t, set, "2027-05-01")
+	empty := st.stocked(t, "Zinc", 20)
+
+	items, err := st.takes.FetchStockTakingItems(st.ctx, st.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, item := range items {
+		switch item.ProductID {
+		case set:
+			seen++
+			if item.CurrentExpiry == nil ||
+				item.CurrentExpiry.Format("2006-01-02") != "2027-05-01" {
+				t.Fatalf("stored expiry %v, want 2027-05-01", item.CurrentExpiry)
+			}
+		case empty:
+			seen++
+			if item.CurrentExpiry != nil {
+				t.Fatalf("stored expiry %v, want none", item.CurrentExpiry)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatal("products missing from the items")
+	}
+}

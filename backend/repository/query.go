@@ -376,6 +376,7 @@ var getStockTakingItemsQuery = `
 	        ARRAY_AGG(DISTINCT pb.expiry_date) FILTER (WHERE pb.expiry_date IS NOT NULL)
 	        || CASE WHEN p.current_expiry IS NOT NULL THEN ARRAY[p.current_expiry] ELSE ARRAY[]::date[] END
 	    ) AS d ORDER BY d) AS expiry_options,
+	    p.current_expiry,
 	    sti.notes,
 	    u.username AS last_updated_by,
 	    sti.last_updated_at AS last_updated_at

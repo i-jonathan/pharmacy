@@ -17,8 +17,11 @@ type StockTakingItemData struct {
 	Notes             *string    `db:"notes" json:"notes"`
 	LastUpdatedBy     *string    `db:"last_updated_by" json:"last_updated_by"`
 	EarliestExpiry    *time.Time `db:"earliest_expiry" json:"earliest_expiry"`
-	ExpiryOptions     TimeArray  `db:"expiry_options" json:"expiry_options"`
-	LastUpdatedAt     *time.Time `db:"last_updated_at" json:"last_updated_at,omitempty"`
+	// CurrentExpiry is the expiry stored on the product (the one the expiry alerts use), nil when
+	// none is.
+	CurrentExpiry *time.Time `db:"current_expiry" json:"current_expiry"`
+	ExpiryOptions TimeArray  `db:"expiry_options" json:"expiry_options"`
+	LastUpdatedAt *time.Time `db:"last_updated_at" json:"last_updated_at,omitempty"`
 }
 
 type StockTakingData struct {

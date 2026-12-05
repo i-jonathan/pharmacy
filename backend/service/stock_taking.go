@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"pharmacy/httperror"
+	"pharmacy/internal/constant"
 	"pharmacy/internal/types"
 	"pharmacy/model"
 	"pharmacy/repository"
@@ -174,14 +175,26 @@ func (s *stockTakingService) UpdateStockTakingItemCount(
 		if err := s.repo.SaveStockTakingItemTx(ctx, tx, item); err != nil {
 			return httperror.ServerError("failed to save the count", err)
 		}
-		if expiry != nil {
-			err := s.repo.SetProductCurrentExpiryTx(ctx, tx, data.ProductID, *expiry)
-			if err != nil {
-				return httperror.ServerError("failed to update expiry", err)
-			}
+		if expiry != nil && !sameDay(products[0].CurrentExpiry, *expiry) {
+			return s.changeExpiry(ctx, tx, data, products[0].CurrentExpiry, *expiry)
 		}
 		return nil
 	})
+}
+
+// changeExpiry sets a product's expiry read off the shelf during a stock take, and records what
+// it replaced: the expiry alerts read this date.
+func (s *stockTakingService) changeExpiry(
+	ctx context.Context, tx *sqlx.Tx, data types.StockTakingItemCount, from *time.Time,
+	to time.Time,
+) error {
+	if err := s.repo.SetProductCurrentExpiryTx(ctx, tx, data.ProductID, to); err != nil {
+		return httperror.ServerError("failed to update expiry", err)
+	}
+	return appendAudit(ctx, s.repo, tx, data.UpdatedByID, constant.AuditEntityProduct,
+		data.ProductID, "expiry_changed", "", map[string]any{
+			"from": from, "to": to, "stock_taking_id": data.StockTakingID,
+		})
 }
 
 func sameCount(a, b *int) bool {
