@@ -93,6 +93,13 @@ jobs:
           printf 'SESSION_SECRET=ci-only-session-secret\nCSRF_KEY=ci-only-csrf-key\n' \
             > backend/config/.env
 
+      # The backup restore test runs the real pg_dump/pg_restore, which must be at least the
+      # server's version (18); the runner's own client tools are older.
+      - name: Install the PostgreSQL 18 client tools
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+
       - name: Install golines
         run: go install github.com/golangci/golines@v0.15.0
 
@@ -110,6 +117,7 @@ jobs:
         working-directory: backend
         env:
           PHARMACY_TEST_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+          PG_BIN_DIR: /usr/lib/postgresql/18/bin
         run: go test -race ./...
 
   docker:

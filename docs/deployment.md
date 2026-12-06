@@ -102,11 +102,22 @@ a minute.
   the process that made it. With more than one process behind the proxy, the others keep the old
   permissions, and still accept a signed-out cookie, for up to a minute.
 
+## Backups
+
+- **Advised:** set `BACKUP_COPY_DIR` and `BACKUP_PASSWORD` in `backend/config/.env` before building,
+  so each daily backup is also copied, encrypted, off the machine's own disk. Without them backups
+  are made but stay on this computer, and Administration → Backups warns about it.
+- **Required for backups:** the PostgreSQL command-line tools (`pg_dump`, `pg_restore`) at least
+  as new as the database server, on `PATH`, in `C:\Program Files\PostgreSQL\<version>\bin`, or
+  in `PG_BIN_DIR`.
+- After deploying, press **Back up now** once and check it says *Copied*, then do the "check a
+  backup" restore. Setup, warnings and restoring: [backups.md](backups.md).
+
 ## Known gaps
 
 - Sign-out removes the cookie from the browser, but a copy of it keeps working until 03:00
   (T-023). Sign-out is a plain link, so another site can sign a user out (T-153). Sign-in has no rate limit yet (T-150), and there are no security headers (T-151).
-- No health-check endpoint or graceful shutdown yet (T-027), and no automated backups (T-026).
+- No health-check endpoint or graceful shutdown yet (T-027).
 
 ## Sources
 
