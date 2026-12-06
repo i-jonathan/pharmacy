@@ -25,16 +25,20 @@ Server listens on `:8000`. Stop with `Ctrl+C`.
 | `make build-frontend` | Builds Vue only |
 | `make assets` | tailwind + build-frontend in order |
 | `make dev` | assets + run |
-| `make check-go-lines` | Shows a dry-run diff for Go lines over 100 characters |
+| `make check-go-lines` | Shows a dry-run diff for Go lines over 100 characters; fails if any file needs wrapping |
 | `make format-go-lines` | Applies `golines` wrapping to Go source |
 | `make check-go-format` | Fails if any backend Go file needs `gofmt` |
 | `make format-go` | Applies standard `gofmt` formatting |
+| `make check` | The Go checks CI runs: gofmt, golines, `go vet`, `go test -race` (set `PHARMACY_TEST_DSN` for the integration tests; needs the frontend built) |
 | `cd backend && go test ./service/ -v` | Run unit tests (mock repositories) |
 | `cd backend && PHARMACY_TEST_DSN="postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" go test ./...` | Also run the database integration tests (migrations, purchase order lifecycle). Each test creates and drops its own database; without the variable they are skipped |
 
-No lint, typecheck, or CI pipeline configured.
+CI (`.github/workflows/ci.yml`, GitHub Actions) runs on every pull request and push to `main`: the
+Tailwind freshness check and Vite build, then gofmt, golines (v0.15.0), `go vet` and
+`go test -race` against Postgres 18. The Docker build runs only on pushes to `main`. There is no JS
+lint or typecheck.
 
-Install `golines` with `go install github.com/golangci/golines@latest` before
+Install `golines` with `go install github.com/golangci/golines@v0.15.0` (the version CI uses) before
 using the Go line-length targets. Set `GO_LINE_MAX_LEN` to override 100 columns.
 Go formatting follows the standard `gofmt` rules; there is no `gofmt` config file.
 
