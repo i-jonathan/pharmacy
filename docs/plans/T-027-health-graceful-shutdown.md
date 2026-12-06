@@ -153,3 +153,13 @@ monitoring & metrics.
 - Left, pre-existing: live-count broadcasts dropped when the hub is busy (unbuffered channel,
   non-blocking send); proposed as a card. `app.log` inside the container is lost on recreate;
   noted for T-163 (logs to stdout).
+
+## Third review (2026-12-07)
+- Fixed: a stop no longer replaces a real failure. Whether a run was stopped is decided in `make`
+  where a step failed (its context cancelled, not timed out), not after the backup is done.
+- Fixed: `/readyz` shares one database ping per second between callers.
+- Fixed: the stop needs 30 s (20 + 1 + 5); docs and the `serve.go` comment now say so.
+- Fixed in part: a port already in use is also printed to the console; the other start-up
+  messages that go only to `app.log` are noted on T-163.
+- Left: a socket upgraded in the instant before a stop, not yet registered with the hub, gets no
+  going-away frame; the page reconnects either way.

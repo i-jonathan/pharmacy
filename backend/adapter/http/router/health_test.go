@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type fakePinger struct{ err error }
@@ -73,5 +75,34 @@ func TestHealthAllowsHeadButNotPost(t *testing.T) {
 	rec := healthRequest(t, h, http.MethodPost, "/readyz")
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST status = %d, want 405", rec.Code)
+	}
+}
+
+type countingPinger struct{ pings atomic.Int32 }
+
+func (p *countingPinger) PingContext(context.Context) error {
+	p.pings.Add(1)
+	time.Sleep(10 * time.Millisecond)
+	return nil
+}
+
+// /readyz is open to anyone: a flood of calls shares one database ping instead of taking a
+// connection each, which could use up Postgres's connections and stop sales.
+func TestReadyzSharesOnePing(t *testing.T) {
+	db := new(countingPinger)
+	h := HealthHandler(db, new(atomic.Bool))
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if rec := healthRequest(t, h, http.MethodGet, "/readyz"); rec.Code != http.StatusOK {
+				t.Errorf("status = %d", rec.Code)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := db.pings.Load(); n != 1 {
+		t.Fatalf("expected one ping for the burst, got %d", n)
 	}
 }

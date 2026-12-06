@@ -202,11 +202,6 @@ func (s *backupService) work(ctx context.Context, id int64) {
 	defer cancel()
 	defer context.AfterFunc(s.stopped, cancel)()
 	result := s.make(work)
-	// Stopped, by Stop or by the end of the caller's context (the schedule's, at a stop signal);
-	// backupTimeout running out is a hung dump, a real failure.
-	if s.stopped.Err() != nil || ctx.Err() != nil {
-		result = stoppedResult(result)
-	}
 	if result.Status == types.BackupStatusFailed {
 		log.Printf("backup %d failed: %s", id, result.Error)
 	}
@@ -215,21 +210,6 @@ func (s *backupService) work(ctx context.Context, id int64) {
 	s.busyMu.Lock()
 	s.attemptFinished = true
 	s.busyMu.Unlock()
-}
-
-// stoppedResult is how a backup the stop cut short is saved. One stopped before it was made, or
-// while it was being copied, is saved as stopped (interruptedRun), so the schedule makes it again
-// after start-up: a good run with a failed copy would leave today's backup on this computer only
-// until tomorrow. A catch-up of older copies cut short is noted as such; the next one retries it.
-func stoppedResult(result types.BackupResult) types.BackupResult {
-	switch {
-	case result.Status == types.BackupStatusFailed,
-		result.CopyStatus == types.BackupCopyFailed:
-		return types.BackupResult{Status: types.BackupStatusFailed, Error: interruptedRun}
-	case result.CopyError != "":
-		result.CopyError = "older backups not copied: the server stopped first"
-	}
-	return result
 }
 
 // release ends a backup started by start: no longer busy, Stop's wait is over, and another may
@@ -278,8 +258,19 @@ func (s *backupService) maker(tools backup.Tools) *backup.Maker {
 }
 
 // make does the work of one backup and says how it went.
+//
+// A step the stop cuts off (ctx cancelled by Stop or by the caller's context ending, not by
+// backupTimeout, which means a hung dump) makes the run stopped (interruptedRun), so the schedule
+// makes it again after start-up: a good run with a failed copy would leave today's backup on this
+// computer only until tomorrow. It is decided where the step failed, so a step that failed on its
+// own keeps its real error even when a stop arrives before the backup is done.
 func (s *backupService) make(ctx context.Context) types.BackupResult {
+	cut := func() bool { return errors.Is(ctx.Err(), context.Canceled) }
+	stopped := types.BackupResult{Status: types.BackupStatusFailed, Error: interruptedRun}
 	failed := func(err error) types.BackupResult {
+		if cut() {
+			return stopped
+		}
 		return types.BackupResult{Status: types.BackupStatusFailed, Error: err.Error()}
 	}
 	tools, _, err := s.tools(ctx)
@@ -300,6 +291,9 @@ func (s *backupService) make(ctx context.Context) types.BackupResult {
 		result.CopyStatus = types.BackupNoPassword
 	default:
 		if err := m.Copy(ctx, name); err != nil {
+			if cut() {
+				return stopped
+			}
 			result.CopyStatus = types.BackupCopyFailed
 			result.CopyError = err.Error()
 			break
@@ -309,6 +303,9 @@ func (s *backupService) make(ctx context.Context) types.BackupResult {
 		// doesn't undo today's copy: it is noted on the run.
 		if _, err := m.CatchUp(ctx); err != nil {
 			result.CopyError = "older backups not copied: " + err.Error()
+			if cut() {
+				result.CopyError = "older backups not copied: the server stopped first"
+			}
 		}
 		if err := m.Prune(s.cfg.CopyDir, backup.EncryptedSuffix); err != nil {
 			log.Printf("backup: pruning %s: %v", s.cfg.CopyDir, err)

@@ -138,7 +138,11 @@ func run() int {
 	// server (port taken) must exit before touching the running one's backup.
 	ln, err := net.Listen("tcp", "0.0.0.0:"+config.Conf.Port)
 	if err != nil {
-		log.Printf("listening on port %s: %v", config.Conf.Port, err)
+		// On the console too: the log is only in app.log, and a second copy of the server would
+		// otherwise close with no word.
+		msg := fmt.Sprintf("listening on port %s: %v", config.Conf.Port, err)
+		log.Println(msg)
+		fmt.Fprintln(os.Stderr, msg)
 		return 1
 	}
 

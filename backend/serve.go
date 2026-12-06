@@ -19,7 +19,8 @@ const (
 	writeTimeout      = 2 * time.Minute
 	idleTimeout       = 2 * time.Minute
 	// shutdownGrace is how long a stop waits for requests in flight; compose.yml's
-	// stop_grace_period must stay longer than it plus the backup stop.
+	// stop_grace_period (30 s) must stay longer than it plus closing the sockets (1 s, CloseAll)
+	// and the backup stop (backupStopGrace).
 	shutdownGrace = 20 * time.Second
 	// backupStopGrace is how long the stop then waits for a cancelled backup to save its end.
 	backupStopGrace = 5 * time.Second

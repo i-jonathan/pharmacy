@@ -126,7 +126,8 @@ a minute.
   20 seconds, tells open stock-taking pages it is restarting (they reconnect), stops a running
   backup and records it as failed ("The server stopped before this backup finished."; the next
   one is made about 10 minutes after start-up), then exits. A second Ctrl+C exits at once.
-- **Required:** whatever stops the server must give it at least 25 seconds before killing it.
+- **Required:** whatever stops the server must give it 30 seconds before killing it (up to
+  20 for requests, 1 to close live-count sockets, 5 for a running backup to record its end).
   `compose.yml` sets `stop_grace_period: 30s` (Docker's default is 10). On Windows, run it under a
   service manager that sends Ctrl+C first. NSSM does, but waits only 1.5 seconds by default before
   it moves on and finally kills the process; raise that wait with

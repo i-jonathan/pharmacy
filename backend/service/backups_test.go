@@ -797,3 +797,40 @@ func TestStopDuringTheCopyIsRecordedAsStopped(t *testing.T) {
 		t.Fatalf("expected the run recorded as stopped, got %+v", res)
 	}
 }
+
+// A step that failed on its own keeps its real error even when a stop arrives before the backup
+// has finished: only a step the stop cut off is recorded as stopped.
+func TestARealFailureIsKeptWhenAStopFollows(t *testing.T) {
+	s, _, _ := newBackupTestService(t, BackupConfig{
+		CopyDir: filepath.Join(t.TempDir(), "unplugged"), Password: "pw",
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	res := s.make(ctx) // the copy fails: the drive is unplugged
+	cancel()           // and only then the stop
+	if res.CopyStatus != types.BackupCopyFailed {
+		t.Fatalf("expected the real copy failure, got %+v", res)
+	}
+
+	// A hung dump cut by backupTimeout is a real failure too, not a stop.
+	_, _, pg := newBackupTestService(t, BackupConfig{})
+	pg.untilCancelled = make(chan struct{})
+	s.runner = pg
+	s.cfg.CopyDir = ""
+	hung, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stop()
+	if res := s.make(hung); res.Error == interruptedRun || res.Status != types.BackupStatusFailed {
+		t.Fatalf("a timed-out dump is a failure, not a stop, got %+v", res)
+	}
+}
+
+// The step the stop cuts off is what makes a run "stopped", decided where it failed.
+func TestAStepCutByTheStopIsReportedAsStopped(t *testing.T) {
+	s, _, pg := newBackupTestService(t, BackupConfig{})
+	pg.untilCancelled = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-pg.untilCancelled; cancel() }()
+	if res := s.make(ctx); res.Status != types.BackupStatusFailed || res.Error != interruptedRun {
+		t.Fatalf("expected the dump cut by the stop reported as stopped, got %+v", res)
+	}
+}
