@@ -122,7 +122,9 @@ func TestABackupOfOverTwoGigabytesIsRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := store.CreateBackupRunTx(context.Background(), tx, types.BackupTriggerScheduled, 0)
+	id, err := store.CreateBackupRunTx(
+		context.Background(), tx, types.BackupTriggerScheduled, 0, time.Now(),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +141,60 @@ func TestABackupOfOverTwoGigabytesIsRecorded(t *testing.T) {
 	run, err := store.FetchBackupRun(context.Background(), id)
 	if err != nil || run.SizeBytes == nil || *run.SizeBytes != 3_000_000_000 {
 		t.Fatalf("got %+v, %v", run.SizeBytes, err)
+	}
+}
+
+func TestARunIsStampedWithTheServersClock(t *testing.T) {
+	db := testdb.New(t, 0)
+	store := repository.NewStore(db)
+	stamp := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC) // not the database's now()
+	tx, err := store.BeginTx(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.CreateBackupRunTx(
+		context.Background(), tx, types.BackupTriggerManual, 0, stamp,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CommitTx(tx); err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.FetchBackupRun(context.Background(), id)
+	if err != nil || !run.StartedAt.Equal(stamp) {
+		t.Fatalf("expected started_at %v, got %v (%v)", stamp, run.StartedAt, err)
+	}
+}
+
+func TestRunsDatedAheadAreLeftOutOfTheSchedule(t *testing.T) {
+	db := testdb.New(t, 0)
+	store := repository.NewStore(db)
+	db.MustExec(`INSERT INTO backup_run (trigger, started_at, finished_at, status)
+		VALUES ('scheduled', now() + interval '30 days', now() + interval '30 days', 'ok'),
+		       ('scheduled', now() - interval '1 day', now() - interval '1 day', 'ok')`)
+	now := time.Now()
+	times, err := store.FetchBackupTimes(context.Background(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !times.Ahead || times.LastOK == nil || times.LastOK.After(now) {
+		t.Fatalf("expected yesterday's run as the last, and ahead set, got %+v", times)
+	}
+	last, err := store.FetchLastOKBackupRun(context.Background(), now)
+	if err != nil || last == nil || last.StartedAt.After(now) {
+		t.Fatalf("the last good backup must not be the one dated ahead, got %+v, %v", last, err)
+	}
+	latest, err := store.FetchLatestFinishedBackupRun(context.Background(), now)
+	if err != nil || latest == nil || latest.StartedAt.After(now) {
+		t.Fatalf(
+			"the latest finished run must not be the one dated ahead, got %+v, %v", latest, err,
+		)
+	}
+	// The list is in the order runs were made, so runs dated ahead don't push today's off it.
+	runs, err := store.FetchBackupRuns(context.Background(), 1)
+	if err != nil || len(runs) != 1 || runs[0].StartedAt.After(now) {
+		t.Fatalf("expected the run made last first, got %+v, %v", runs, err)
 	}
 }
 

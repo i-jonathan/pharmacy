@@ -56,8 +56,13 @@ type backupService struct {
 	busy    bool
 	busyMu  sync.Mutex
 
-	// startedAt is when the schedule started; zero before Start.
-	startedAt time.Time
+	// Guarded by busyMu. startedAt is when the schedule started (zero before Start);
+	// lastAttempt is when this server last started a backup, and attemptFinished whether one
+	// it started has finished. The retry delay and "starting up" go by these, not the stored
+	// runs: runs from before a restart, or stamped by a clock since corrected, don't count.
+	startedAt       time.Time
+	lastAttempt     time.Time
+	attemptFinished bool
 
 	toolsMu        sync.Mutex
 	toolsCheckedAt time.Time
@@ -127,7 +132,7 @@ func (s *backupService) start(ctx context.Context, trigger string, userID int) (
 	var id int64
 	err := runInTx(ctx, s.repo, "failed to start the backup", func(tx *sqlx.Tx) error {
 		var err error
-		id, err = s.repo.CreateBackupRunTx(ctx, tx, trigger, userID)
+		id, err = s.repo.CreateBackupRunTx(ctx, tx, trigger, userID, s.now())
 		if err != nil {
 			return httperror.ServerError("failed to start the backup", err)
 		}
@@ -141,6 +146,9 @@ func (s *backupService) start(ctx context.Context, trigger string, userID int) (
 		s.running.Unlock()
 		return 0, err
 	}
+	s.busyMu.Lock()
+	s.lastAttempt = s.now()
+	s.busyMu.Unlock()
 	return id, nil
 }
 
@@ -156,6 +164,9 @@ func (s *backupService) work(ctx context.Context, id int64) {
 		log.Printf("backup %d failed: %s", id, result.Error)
 	}
 	s.finish(ctx, id, result)
+	s.busyMu.Lock()
+	s.attemptFinished = true
+	s.busyMu.Unlock()
 }
 
 // finish saves a run's outcome. Should that fail, it saves a plain failure instead, so the run
@@ -286,12 +297,12 @@ func (s *backupService) Status(ctx context.Context) (types.BackupStatus, error) 
 	if err != nil {
 		return types.BackupStatus{}, httperror.ServerError("failed to load the backups", err)
 	}
-	lastOK, err := s.repo.FetchLastOKBackupRun(ctx)
+	warning, lastOK, err := s.warning(ctx)
 	if err != nil {
-		return types.BackupStatus{}, httperror.ServerError("failed to load the backups", err)
+		return types.BackupStatus{}, err
 	}
 	status := types.BackupStatus{
-		Warning:   backupWarning(s.now(), s.state(), latestFinished(runs), lastOK),
+		Warning:   warning,
 		LastOK:    lastOK,
 		Running:   s.Running(),
 		Enabled:   s.cfg.Enabled,
@@ -319,48 +330,66 @@ func (s *backupService) cachedToolCheck(ctx context.Context) (string, error) {
 	if !s.toolsCheckedAt.IsZero() && s.now().Sub(s.toolsCheckedAt) < time.Minute {
 		return s.toolsLine, s.toolsErr
 	}
-	_, s.toolsLine, s.toolsErr = s.tools(ctx)
-	s.toolsCheckedAt = s.now()
-	return s.toolsLine, s.toolsErr
+	// Not the request's context: a closed panel cancelling it must not give a false error.
+	check, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	_, line, err := s.tools(check)
+	if check.Err() != nil {
+		// Slow, not wrong (a virus scan on first launch, say): report it, but check again next
+		// time rather than show it for a minute.
+		return line, err
+	}
+	s.toolsLine, s.toolsErr, s.toolsCheckedAt = line, err, s.now()
+	return line, err
 }
 
 // Warning is the notice the sidebar shows, if any.
 func (s *backupService) Warning(ctx context.Context) (types.BackupWarning, error) {
-	runs, err := s.repo.FetchBackupRuns(ctx, 5)
-	if err != nil {
-		return types.BackupWarning{}, httperror.ServerError("failed to load the backups", err)
-	}
-	lastOK, err := s.repo.FetchLastOKBackupRun(ctx)
-	if err != nil {
-		return types.BackupWarning{}, httperror.ServerError("failed to load the backups", err)
-	}
-	return backupWarning(s.now(), s.state(), latestFinished(runs), lastOK), nil
+	warning, _, err := s.warning(ctx)
+	return warning, err
 }
 
-func (s *backupService) state() backupState {
-	return backupState{enabled: s.cfg.Enabled, startingUp: s.startingUp(), running: s.Running()}
+// warning reads what the warning needs, against the server's clock, and returns it with the
+// last good backup.
+func (s *backupService) warning(
+	ctx context.Context,
+) (types.BackupWarning, *types.BackupRun, error) {
+	failed := func(err error) (types.BackupWarning, *types.BackupRun, error) {
+		return types.BackupWarning{}, nil, httperror.ServerError("failed to load the backups", err)
+	}
+	now := s.now()
+	lastOK, err := s.repo.FetchLastOKBackupRun(ctx, now)
+	if err != nil {
+		return failed(err)
+	}
+	latest, err := s.repo.FetchLatestFinishedBackupRun(ctx, now)
+	if err != nil {
+		return failed(err)
+	}
+	times, err := s.repo.FetchBackupTimes(ctx, now)
+	if err != nil {
+		return failed(err)
+	}
+	state := backupState{
+		enabled:    s.cfg.Enabled,
+		startingUp: s.startingUp(),
+		running:    s.Running(),
+		ahead:      times.Ahead,
+	}
+	return backupWarning(now, state, latest, lastOK), lastOK, nil
 }
 
-// startingUp is true until the schedule's first attempt has had its chance (plus a few minutes
-// to run), so a shop opening after a long weekend isn't shown an error the first backup of the
-// day is about to clear.
+// startingUp is true from Start until the schedule's first attempt has had its chance (plus a
+// few minutes to run), or until any backup this server started has finished, whichever is
+// first: a shop opening after a long weekend isn't shown an error the first backup of the day
+// is about to clear, and no longer than that.
 func (s *backupService) startingUp() bool {
 	s.busyMu.Lock()
-	startedAt := s.startedAt
-	s.busyMu.Unlock()
-	return !startedAt.IsZero() && s.now().Sub(startedAt) < backupStartDelay+backupCheckEvery
+	defer s.busyMu.Unlock()
+	return !s.startedAt.IsZero() && !s.attemptFinished &&
+		s.now().Sub(s.startedAt) < backupStartDelay+backupCheckEvery
 }
 
-func latestFinished(runs []types.BackupRun) *types.BackupRun {
-	for i := range runs {
-		if runs[i].Status != types.BackupStatusRunning {
-			return &runs[i]
-		}
-	}
-	return nil
-}
-
-// backupWarning picks the one thing an admin most needs to know about backups: errors before
 // backupState is what, besides the runs, decides the warning.
 type backupState struct {
 	enabled bool
@@ -368,6 +397,8 @@ type backupState struct {
 	startingUp bool
 	// running: a backup is being made right now.
 	running bool
+	// ahead: some runs are dated after now (the clock was ahead, or is now behind).
+	ahead bool
 }
 
 // interruptedRun is the error of a run the server stopped in the middle of.
@@ -394,23 +425,47 @@ func backupWarning(
 	if !state.enabled {
 		return fail("Automatic backups are turned off (BACKUP_ENABLED).")
 	}
+	y, m, d := now.Date()
+	doneToday := lastOK != nil &&
+		!lastOK.StartedAt.Before(time.Date(y, m, d, 0, 0, 0, 0, now.Location()))
+	copyFailed := func() (types.BackupWarning, bool) {
+		if lastOK == nil || lastOK.CopyStatus == nil ||
+			*lastOK.CopyStatus != types.BackupCopyFailed {
+			return types.BackupWarning{}, false
+		}
+		msg := "The last backup wasn't copied."
+		if lastOK.CopyError != nil {
+			msg = "The last backup wasn't copied: " + *lastOK.CopyError
+		}
+		return fail(msg), true
+	}
+
 	if latest != nil && latest.Status == types.BackupStatusFailed {
-		if latest.Error == nil {
-			return fail("The last backup failed.")
+		msg := "The last backup failed."
+		switch {
+		case latest.Error != nil && *latest.Error == interruptedRun:
+			msg = "The last backup was cut short when the server stopped."
+		case latest.Error != nil:
+			msg = "The last backup failed: " + *latest.Error
 		}
-		if *latest.Error == interruptedRun {
-			return soon("The last backup was cut short when the server stopped.")
+		if doneToday {
+			// Today is backed up already, and the schedule won't try again until tomorrow, so a
+			// later failure is amber; unless today's backup is on this computer only.
+			if w, ok := copyFailed(); ok {
+				return w
+			}
+			return warn(msg + " Today's earlier backup is fine.")
 		}
-		return fail("The last backup failed: " + *latest.Error)
+		return soon(msg)
+	}
+	// Runs dated after now: the clock was ahead when they were made, or is behind now. Backups
+	// carry on either way, so this only matters while today has no good backup and none is on
+	// its way.
+	if state.ahead && !doneToday && !state.running && !state.startingUp {
+		return fail("Some backups are dated after now: check this computer's date and time.")
 	}
 	if lastOK == nil {
 		return warn("No backup has been made yet.")
-	}
-	// A backup dated well ahead means the computer's clock was wrong then, or is now: the
-	// schedule treats it as stale, and the admin should check the clock.
-	if lastOK.StartedAt.After(now.Add(time.Hour)) {
-		return fail("The last backup is dated " + lastOK.StartedAt.Format("2 Jan 2006 15:04") +
-			", after now: check this computer's date and time.")
 	}
 	if age := now.Sub(lastOK.StartedAt); age > backupOverdue {
 		return soon(fmt.Sprintf("The last good backup is %d days old.", int(age.Hours()/24)))
@@ -421,11 +476,8 @@ func backupWarning(
 	}
 	switch copyStatus {
 	case types.BackupCopyFailed:
-		msg := "The last backup wasn't copied."
-		if lastOK.CopyError != nil {
-			msg = "The last backup wasn't copied: " + *lastOK.CopyError
-		}
-		return fail(msg)
+		w, _ := copyFailed()
+		return w
 	case types.BackupNoCopyDir:
 		return warn("Backups are only on this computer. Set BACKUP_COPY_DIR to copy them to a " +
 			"drive or folder of their own.")
@@ -440,21 +492,21 @@ func backupWarning(
 }
 
 // dueForBackup is the schedule: once the server has been up a while, back up when today has no
-// good backup yet and the last attempt wasn't within the hour. Times after now (the clock was
-// ahead, or has been set back) count as stale, so a wrong clock can't stop backups.
-func dueForBackup(now, startedAt time.Time, times types.BackupTimes) bool {
+// good backup yet (lastOK, dated at or before now) and this server's last attempt wasn't within
+// the hour. An attempt time after now (the clock has been set back) counts as stale.
+func dueForBackup(now, startedAt time.Time, lastOK *time.Time, lastAttempt time.Time) bool {
 	if now.Sub(startedAt) < backupStartDelay {
 		return false
 	}
 	y, m, d := now.Date()
 	startOfDay := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
-	if times.LastOK != nil && !times.LastOK.Before(startOfDay) && !times.LastOK.After(now) {
+	if lastOK != nil && !lastOK.Before(startOfDay) && !lastOK.After(now) {
 		return false
 	}
-	if times.LastAttempt == nil || times.LastAttempt.After(now) {
+	if lastAttempt.IsZero() || lastAttempt.After(now) {
 		return true
 	}
-	return now.Sub(*times.LastAttempt) >= backupRetryDelay
+	return now.Sub(lastAttempt) >= backupRetryDelay
 }
 
 // Start marks runs the last server left unfinished as failed and, when backups are enabled,
@@ -488,12 +540,16 @@ func (s *backupService) Start(ctx context.Context) {
 }
 
 func (s *backupService) tick(ctx context.Context, startedAt time.Time) {
-	times, err := s.repo.FetchBackupTimes(ctx)
+	now := s.now()
+	times, err := s.repo.FetchBackupTimes(ctx, now)
 	if err != nil {
 		log.Printf("backup: reading the last backup: %v", err)
 		return
 	}
-	if !dueForBackup(s.now(), startedAt, times) {
+	s.busyMu.Lock()
+	lastAttempt := s.lastAttempt
+	s.busyMu.Unlock()
+	if !dueForBackup(now, startedAt, times.LastOK, lastAttempt) {
 		return
 	}
 	if err := s.RunScheduled(ctx); err != nil {

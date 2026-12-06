@@ -39,7 +39,7 @@ func (r *fakeBackupRepo) CommitTx(*sqlx.Tx) error                   { return nil
 func (r *fakeBackupRepo) RollbackTx(*sqlx.Tx)                       {}
 
 func (r *fakeBackupRepo) CreateBackupRunTx(
-	_ context.Context, _ *sqlx.Tx, trigger string, requestedBy int,
+	_ context.Context, _ *sqlx.Tx, trigger string, requestedBy int, _ time.Time,
 ) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -429,36 +429,84 @@ func TestDueForBackup(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 12, 6, h, m, 0, 0, time.Local) }
 	ptr := func(t time.Time) *time.Time { return &t }
 	yesterday := time.Date(2026, 12, 5, 17, 0, 0, 0, time.Local)
+	never := time.Time{}
 
 	cases := []struct {
-		name  string
-		now   time.Time
-		times types.BackupTimes
-		want  bool
+		name        string
+		now         time.Time
+		lastOK      *time.Time
+		lastAttempt time.Time
+		want        bool
 	}{
-		{"just started", at(8, 5), types.BackupTimes{}, false},
-		{"up ten minutes, never backed up", at(8, 10), types.BackupTimes{}, true},
-		{"last good one was yesterday", at(9, 0),
-			types.BackupTimes{LastOK: &yesterday, LastAttempt: &yesterday}, true},
-		{"already one today", at(15, 0),
-			types.BackupTimes{LastOK: ptr(at(8, 10)), LastAttempt: ptr(at(8, 10))}, false},
-		{"failed 20 minutes ago", at(9, 0),
-			types.BackupTimes{LastOK: &yesterday, LastAttempt: ptr(at(8, 40))}, false},
-		{"failed an hour ago", at(9, 41),
-			types.BackupTimes{LastOK: &yesterday, LastAttempt: ptr(at(8, 40))}, true},
+		{"just started", at(8, 5), nil, never, false},
+		{"up ten minutes, never backed up", at(8, 10), nil, never, true},
+		{"last good one was yesterday", at(9, 0), &yesterday, never, true},
+		{"already one today", at(15, 0), ptr(at(8, 10)), at(8, 10), false},
+		{"this server failed 20 minutes ago", at(9, 0), &yesterday, at(8, 40), false},
+		{"this server failed an hour ago", at(9, 41), &yesterday, at(8, 40), true},
+		// A run cut short by the restart, or stamped by a clock since corrected, is not an
+		// attempt by this server: only lastAttempt (kept in memory) holds the retry back.
+		{"nothing tried since the restart", at(8, 10), &yesterday, never, true},
+		{"the clock was set back after an attempt", at(9, 0), &yesterday,
+			time.Date(2027, 1, 6, 9, 0, 0, 0, time.Local), true},
 	}
-	nextMonth := time.Date(2027, 1, 6, 9, 0, 0, 0, time.Local)
-	cases = append(cases, struct {
-		name  string
-		now   time.Time
-		times types.BackupTimes
-		want  bool
-	}{"clock set back after backups dated ahead", at(9, 0),
-		types.BackupTimes{LastOK: &nextMonth, LastAttempt: &nextMonth}, true})
 	for _, c := range cases {
-		if got := dueForBackup(c.now, started, c.times); got != c.want {
+		if got := dueForBackup(c.now, started, c.lastOK, c.lastAttempt); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestStartingUpEndsWhenTheFirstAttemptFinishes(t *testing.T) {
+	s, _, pg := newBackupTestService(t, BackupConfig{})
+	clock := time.Date(2026, 12, 7, 8, 0, 0, 0, time.Local)
+	s.now = func() time.Time { return clock }
+	s.startedAt = clock
+	clock = clock.Add(2 * time.Minute)
+	if !s.startingUp() {
+		t.Fatal("just started: starting up")
+	}
+	pg.dumpErr = errors.New("disk full")
+	runNow(t, s, 1)
+	if s.startingUp() {
+		t.Fatal("once a backup has been tried and finished, no more 'starts in a few minutes'")
+	}
+	if s.lastAttempt != clock {
+		t.Fatalf("the attempt should hold the retry back, got %v", s.lastAttempt)
+	}
+}
+
+func TestTodaysUncopiedBackupStaysRedAfterALaterFailure(t *testing.T) {
+	now := time.Date(2026, 12, 6, 9, 30, 0, 0, time.Local)
+	morning := &types.BackupRun{
+		Status: types.BackupStatusOK, StartedAt: time.Date(2026, 12, 6, 8, 10, 0, 0, time.Local),
+		CopyStatus: ptrTo(types.BackupCopyFailed), CopyError: ptrTo("the drive isn't there"),
+	}
+	later := &types.BackupRun{Status: types.BackupStatusFailed, Error: ptrTo("disk full")}
+	w := backupWarning(now, backupState{enabled: true}, later, morning)
+	if w.Level != "error" || !strings.Contains(w.Message, "wasn't copied") {
+		t.Fatalf("today's only backup is on this computer alone: expected red, got %+v", w)
+	}
+}
+
+func TestTheClockNoticeWaitsForTheBackupOnItsWay(t *testing.T) {
+	now := time.Date(2026, 12, 6, 8, 5, 0, 0, time.Local)
+	yesterday := &types.BackupRun{
+		Status: types.BackupStatusOK, StartedAt: now.Add(-20 * time.Hour),
+		CopyStatus: ptrTo(types.BackupCopied),
+	}
+	for _, state := range []backupState{
+		{enabled: true, ahead: true, startingUp: true},
+		{enabled: true, ahead: true, running: true},
+	} {
+		if w := backupWarning(now, state, yesterday, yesterday); w.Level != "" {
+			t.Errorf("%+v: expected nothing while today's backup is on its way, got %+v", state, w)
+		}
+	}
+	failed := &types.BackupRun{Status: types.BackupStatusFailed, Error: ptrTo("pg_dump not found")}
+	w := backupWarning(now, backupState{enabled: true, ahead: true}, failed, yesterday)
+	if !strings.Contains(w.Message, "pg_dump not found") {
+		t.Fatalf("a real failure must not be hidden behind the clock notice, got %+v", w)
 	}
 }
 
@@ -479,7 +527,7 @@ func TestBackupWarning(t *testing.T) {
 	}{
 		{"all well", ok(time.Hour, "copied"), ok(time.Hour, "copied"), "", ""},
 		{"never backed up", nil, nil, "warning", "No backup"},
-		{"last run failed", failed, ok(time.Hour, "copied"), "error", "disk full"},
+		{"last run failed", failed, ok(25*time.Hour, "copied"), "error", "disk full"},
 		{"two days without one", ok(49*time.Hour, "copied"), ok(49*time.Hour, "copied"),
 			"error", "2 days"},
 		{"copy failed", ok(time.Hour, "copy_failed"), ok(time.Hour, "copy_failed"), "error",
@@ -520,8 +568,12 @@ func TestWarningsWhileTheNextBackupIsOnItsWay(t *testing.T) {
 			"warning", "cut short"},
 		{"cut short, nothing on its way", backupState{enabled: true}, interrupted, "error",
 			"cut short"},
-		{"a real failure stays red while starting up",
-			backupState{enabled: true, startingUp: true}, other, "error", "disk full"},
+		{"a failure is amber while the next backup is about to try",
+			backupState{enabled: true, startingUp: true}, other, "warning", "disk full"},
+		{"a failure is amber while a new backup runs",
+			backupState{enabled: true, running: true}, other, "warning", "being made now"},
+		{"a failure with nothing on its way is red", backupState{enabled: true}, other, "error",
+			"disk full"},
 	}
 	for _, c := range cases {
 		w := backupWarning(now, c.state, c.latest, ok)
@@ -531,12 +583,38 @@ func TestWarningsWhileTheNextBackupIsOnItsWay(t *testing.T) {
 	}
 }
 
-func TestABackupDatedAheadSaysToCheckTheClock(t *testing.T) {
+func TestAFailureAfterTodaysGoodBackupIsAmber(t *testing.T) {
+	now := time.Date(2026, 12, 6, 14, 30, 0, 0, time.Local)
+	morning := &types.BackupRun{
+		Status: types.BackupStatusOK, StartedAt: time.Date(2026, 12, 6, 8, 10, 0, 0, time.Local),
+		CopyStatus: ptrTo(types.BackupCopied),
+	}
+	cut := &types.BackupRun{Status: types.BackupStatusFailed, Error: ptrTo(interruptedRun)}
+	w := backupWarning(now, backupState{enabled: true}, cut, morning)
+	if w.Level != "warning" || !strings.Contains(w.Message, "earlier backup is fine") ||
+		strings.Contains(w.Message, "starts a few minutes") {
+		t.Fatalf("expected amber, saying today's backup is fine, got %+v", w)
+	}
+}
+
+func TestRunsDatedAheadSayToCheckTheClockUntilTodayIsBackedUp(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.Local)
-	ahead := &types.BackupRun{Status: types.BackupStatusOK, StartedAt: now.AddDate(0, 1, 0)}
-	w := backupWarning(now, backupState{enabled: true}, ahead, ahead)
+	yesterday := &types.BackupRun{
+		Status: types.BackupStatusOK, StartedAt: now.Add(-20 * time.Hour),
+		CopyStatus: ptrTo(types.BackupCopied),
+	}
+	w := backupWarning(now, backupState{enabled: true, ahead: true}, yesterday, yesterday)
 	if w.Level != "error" || !strings.Contains(w.Message, "date and time") {
 		t.Fatalf("expected a clock warning, got %+v", w)
+	}
+	today := &types.BackupRun{
+		Status: types.BackupStatusOK, StartedAt: now.Add(-time.Hour),
+		CopyStatus: ptrTo(types.BackupCopied),
+	}
+	if w := backupWarning(
+		now, backupState{enabled: true, ahead: true}, today, today,
+	); w.Level != "" {
+		t.Fatalf("once today is backed up the old dates don't matter, got %+v", w)
 	}
 }
 

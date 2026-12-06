@@ -216,6 +216,37 @@ backup by restoring it into a scratch database. The steps are tested by an integ
   image's `/backups` is 0700.
 - `go run` with `GOTMPDIR` set put backups in the build folder: `/go-build` paths are recognised.
 
+**Fourth review (`/code-review`, on the open PR), all seven fixed:**
+- After a clock that was ahead is corrected, `max(started_at)` kept the run dated ahead as the
+  last attempt, so a backup would start every 10 minutes until the clock caught up: runs dated
+  after now are now left out of the schedule's times (in SQL), with a test.
+- A run cut short by a restart held the next backup up for an hour (the retry delay): attempts
+  from before the server started don't count.
+- A failure after today's good backup stayed red all day, though today is backed up: amber.
+- "The last backup failed" stayed red while Back up now was fixing it: amber while a backup runs
+  or is about to start.
+- A cancelled panel request could cache a false tools error for a minute: the check runs on its own
+  context.
+- The Copy card said "Behind" when no password was set: it says so.
+- The What's New demo server would back up the demo database into the dev backups folder: its
+  command sets `BACKUP_ENABLED=false`.
+
+**Fifth review (`/code-review`), all eight fixed by simplifying instead of patching again.** Most
+findings came from mixing the server's clock with the database's, and from deciding the retry
+delay and "starting up" from stored runs:
+- Runs are stamped with the server's clock, and every query takes the server's now. Runs dated
+  after it are left out of the last good and latest finished run, and the list is ordered by id,
+  so runs dated ahead can't hide today's failure or crowd the list.
+- The retry delay and "starting up" come from what this server tried (in memory), so runs from
+  before a restart or under another clock can't make it retry every 10 minutes. "Starting up" ends
+  when the first attempt finishes, rather than promising a backup that has already failed.
+- A red "today's backup wasn't copied" beats "today's earlier backup is fine" after a later
+  failure.
+- The clock notice comes after failures, and only while today has no good backup and none is on
+  its way, so it can't hide a real failure or nag every morning after the clock is fixed.
+- A tools check cut off by its timeout isn't cached, and the Copy card says "Not copied yet"
+  when the folder was set after the last backup.
+
 
 0. Raise Go to 1.25 (`go.mod`, Dockerfile) and add `filippo.io/age` v1.4.0. Test: `make check`.
 1. Migration `000054_backup_runs` (up/down) and the repository functions for `backup_run`. Test:

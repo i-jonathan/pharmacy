@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"pharmacy/internal/types"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -15,13 +16,15 @@ const backupRunColumns = `
 FROM backup_run b
 LEFT JOIN users u ON u.id = b.requested_by_id`
 
+// CreateBackupRunTx stamps the run with startedAt, the server's clock, not the database's: the
+// schedule and the warnings compare run times with the server's clock, and the two machines'
+// clocks may differ.
 func (r *repo) CreateBackupRunTx(
-	ctx context.Context, tx *sqlx.Tx, trigger string, requestedBy int,
+	ctx context.Context, tx *sqlx.Tx, trigger string, requestedBy int, startedAt time.Time,
 ) (int64, error) {
 	var id int64
-	err := tx.GetContext(ctx, &id,
-		`INSERT INTO backup_run (trigger, requested_by_id) VALUES ($1, NULLIF($2, 0)) RETURNING id`,
-		trigger, requestedBy)
+	err := tx.GetContext(ctx, &id, `INSERT INTO backup_run (trigger, requested_by_id, started_at)
+		VALUES ($1, NULLIF($2, 0), $3) RETURNING id`, trigger, requestedBy, startedAt)
 	return id, err
 }
 
@@ -44,10 +47,13 @@ func (r *repo) FailUnfinishedBackupRuns(ctx context.Context, reason string) erro
 	return err
 }
 
+// FetchBackupRuns lists the newest runs in the order they were made (by id), so runs dated ahead
+// by a wrong clock don't push today's off the list.
 func (r *repo) FetchBackupRuns(ctx context.Context, limit int) ([]types.BackupRun, error) {
 	runs := []types.BackupRun{}
-	err := r.Data.SelectContext(ctx, &runs,
-		`SELECT`+backupRunColumns+` ORDER BY b.started_at DESC, b.id DESC LIMIT $1`, limit)
+	err := r.Data.SelectContext(
+		ctx, &runs, `SELECT`+backupRunColumns+` ORDER BY b.id DESC LIMIT $1`, limit,
+	)
 	return runs, err
 }
 
@@ -57,13 +63,24 @@ func (r *repo) FetchBackupRun(ctx context.Context, id int64) (types.BackupRun, e
 	return run, err
 }
 
-func (r *repo) FetchLastOKBackupRun(ctx context.Context) (*types.BackupRun, error) {
+// FetchLastOKBackupRun is the newest good run dated at or before now (the server's clock).
+func (r *repo) FetchLastOKBackupRun(ctx context.Context, now time.Time) (*types.BackupRun, error) {
+	return r.fetchOneBackupRun(ctx, `b.status = 'ok' AND b.started_at <= $1`, now)
+}
+
+// FetchLatestFinishedBackupRun is the newest finished run dated at or before now.
+func (r *repo) FetchLatestFinishedBackupRun(
+	ctx context.Context, now time.Time,
+) (*types.BackupRun, error) {
+	return r.fetchOneBackupRun(ctx, `b.status <> 'running' AND b.started_at <= $1`, now)
+}
+
+func (r *repo) fetchOneBackupRun(
+	ctx context.Context, where string, now time.Time,
+) (*types.BackupRun, error) {
 	var run types.BackupRun
-	err := r.Data.GetContext(
-		ctx,
-		&run,
-		`SELECT`+backupRunColumns+` WHERE b.status = 'ok' ORDER BY b.started_at DESC, b.id DESC LIMIT 1`,
-	)
+	err := r.Data.GetContext(ctx, &run, `SELECT`+backupRunColumns+` WHERE `+where+`
+		ORDER BY b.started_at DESC, b.id DESC LIMIT 1`, now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -73,13 +90,15 @@ func (r *repo) FetchLastOKBackupRun(ctx context.Context) (*types.BackupRun, erro
 	return &run, nil
 }
 
-func (r *repo) FetchBackupTimes(ctx context.Context) (types.BackupTimes, error) {
+// FetchBackupTimes reads the schedule's times against now, the server's clock: runs dated after
+// it are left out of LastOK and flagged as Ahead.
+func (r *repo) FetchBackupTimes(ctx context.Context, now time.Time) (types.BackupTimes, error) {
 	var times types.BackupTimes
 	err := r.Data.GetContext(ctx, &times, `
 		SELECT
-		    max(started_at) FILTER (WHERE status = 'ok') AS last_ok,
-		    max(started_at) AS last_attempt
-		FROM backup_run`)
+		    max(started_at) FILTER (WHERE status = 'ok' AND started_at <= $1) AS last_ok,
+		    coalesce(bool_or(started_at > $1), false) AS ahead
+		FROM backup_run`, now)
 	return times, err
 }
 

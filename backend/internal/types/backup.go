@@ -44,9 +44,12 @@ type BackupResult struct {
 }
 
 // BackupTimes are the moments the schedule decides on.
+// BackupTimes are what the schedule reads from the runs, against the server's clock. Runs dated
+// after now (the clock was ahead when they were made) are left out of LastOK, so a corrected
+// clock doesn't stop backups; Ahead says there are such runs.
 type BackupTimes struct {
-	LastOK      *time.Time `db:"last_ok"`
-	LastAttempt *time.Time `db:"last_attempt"`
+	LastOK *time.Time `db:"last_ok"`
+	Ahead  bool       `db:"ahead"`
 }
 
 // BackupWarning is the one notice the Backups panel and the sidebar show, if any.

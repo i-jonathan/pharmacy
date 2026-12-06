@@ -205,6 +205,9 @@ const copySummary = computed(() => {
   const s = status.value;
   if (!s.copy_dir) return "Not set";
   if (!s.last_ok) return "Nothing copied yet";
+  if (s.last_ok.copy_status === "no_password") return "Not copied: no password set";
+  // The folder was set after the last backup: the next one copies (and catches up).
+  if (s.last_ok.copy_status === "no_copy_dir") return "Not copied yet";
   if (s.last_ok.copy_status !== "copied") return "Behind";
   return s.last_ok.copy_error ? "Partly copied" : "Up to date";
 });

@@ -50,10 +50,12 @@ Pictures are real screens of the app running on made-up data, light mode, 1100×
 
    ```sh
    make assets
-   cd backend && DB_HOST=localhost DB_PORT=5544 PHARMACY_PORT=8123 go run .
+   cd backend && DB_HOST=localhost DB_PORT=5544 PHARMACY_PORT=8123 BACKUP_ENABLED=false go run .
    ```
 
-   Open it at `http://127.0.0.1:8123`, or in a private window. Cookies are shared between ports on
+   `BACKUP_ENABLED=false` keeps it from backing up the demo database into `backend/backups/`
+   next to your dev server's own backups (docs/backups.md). Open it at `http://127.0.0.1:8123`,
+   or in a private window. Cookies are shared between ports on
    the same host, so signing in to the demo on `localhost:8123` would sign you out of (or mix up) a
    dev server on `localhost:8000`.
 
