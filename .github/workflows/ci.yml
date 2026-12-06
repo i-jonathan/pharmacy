@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a pull request replaces its run; every merge to main gets its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      # Tailwind runs from the root package.json, Vite from frontend/.
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix frontend
+
+      # The SPA's utility classes come from the committed tailwind.css; a class added to a .vue
+      # file without rebuilding it would ship unstyled.
+      - name: Check tailwind.css is up to date
+        run: |
+          make tailwind
+          if ! git diff --quiet -- backend/template/static/css/tailwind.css; then
+            echo "::error::backend/template/static/css/tailwind.css is out of date: run make tailwind and commit it."
+            exit 1
+          fi
+
+      - name: Build the Vue app
+        run: make build-frontend
+
+      # The Go binary embeds dist/ (including .vite/manifest.json), which is not in git.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: backend/template/static/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          # Long enough that "Re-run failed jobs" days later still finds it.
+          retention-days: 7
+
+  go:
+    name: Go checks and tests
+    needs: frontend
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: backend/template/static/dist
+
+      # config.go embeds .env, which is not in git. The session and CSRF tests need the two
+      # secrets set; these values are for CI only and never sign a real cookie.
+      - name: Write a test config/.env
+        run: |
+          printf 'SESSION_SECRET=ci-only-session-secret\nCSRF_KEY=ci-only-csrf-key\n' \
+            > backend/config/.env
+
+      - name: Install golines
+        run: go install github.com/golangci/golines@v0.15.0
+
+      - name: gofmt
+        run: make check-go-format
+
+      - name: golines
+        run: make check-go-lines
+
+      - name: go vet
+        working-directory: backend
+        run: go vet ./...
+
+      - name: go test
+        working-directory: backend
+        env:
+          PHARMACY_TEST_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: go test -race ./...
+
+  docker:
+    name: Docker build
+    # Only after merging, to save Actions minutes; pull requests skip it.
+    if: github.event_name == 'push'
+    needs: frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: backend/template/static/dist
+
+      - name: Write an empty config/.env
+        run: touch backend/config/.env
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
