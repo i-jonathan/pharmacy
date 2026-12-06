@@ -41,9 +41,7 @@ func (r *repo) CreateSaleTx(ctx context.Context, tx *sqlx.Tx, sale model.Sale) (
 }
 
 func (r *repo) BulkCreateSaleItemsTx(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	saleItems []model.SaleItem,
+	ctx context.Context, tx *sqlx.Tx, saleItems []model.SaleItem,
 ) error {
 	_, err := tx.NamedExecContext(ctx, bulkCreateSaleItemQuery, saleItems)
 	if err != nil {
@@ -53,9 +51,7 @@ func (r *repo) BulkCreateSaleItemsTx(
 }
 
 func (r *repo) BulkCreateSalePaymentsTX(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	salePayments []model.SalePayment,
+	ctx context.Context, tx *sqlx.Tx, salePayments []model.SalePayment,
 ) error {
 	_, err := tx.NamedExecContext(ctx, bulkCreateSalePaymentQuery, salePayments)
 	if err != nil {
@@ -65,9 +61,7 @@ func (r *repo) BulkCreateSalePaymentsTX(
 }
 
 func (r *repo) FetchSalesTx(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	filter types.SaleFilter,
+	ctx context.Context, tx *sqlx.Tx, filter types.SaleFilter,
 ) ([]model.Sale, error) {
 	var sales []model.Sale
 	var startDate, endDate any
@@ -136,9 +130,7 @@ func (r *repo) CountSales(ctx context.Context, filter types.SaleFilter) (int, er
 }
 
 func (r *repo) BulkFetchSaleItems(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	saleIDs []int,
+	ctx context.Context, tx *sqlx.Tx, saleIDs []int,
 ) ([]model.SaleItem, error) {
 	var items []model.SaleItem
 
@@ -151,9 +143,7 @@ func (r *repo) BulkFetchSaleItems(
 }
 
 func (r *repo) BulkFetchSalePayments(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	saleIDs []int,
+	ctx context.Context, tx *sqlx.Tx, saleIDs []int,
 ) ([]model.SalePayment, error) {
 	var payments []model.SalePayment
 
@@ -174,15 +164,11 @@ func (r *repo) SaveHeldTransaction(ctx context.Context, transaction model.HeldTr
 }
 
 func (r *repo) FetchHeldTransactionsByType(
-	ctx context.Context,
-	transactionType constant.HoldTransactionType,
+	ctx context.Context, transactionType constant.HoldTransactionType,
 ) ([]model.HeldTransaction, error) {
 	var heldTransactions []model.HeldTransaction
 	err := r.Data.SelectContext(
-		ctx,
-		&heldTransactions,
-		fetchHeldTransactionByTypeQuery,
-		string(transactionType),
+		ctx, &heldTransactions, fetchHeldTransactionByTypeQuery, string(transactionType),
 	)
 	if err != nil {
 		return nil, err
@@ -196,9 +182,7 @@ func (r *repo) DeleteHeldTransactionByReference(ctx context.Context, reference s
 }
 
 func (r *repo) DeleteHeldTransactionByReferenceTx(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	reference string,
+	ctx context.Context, tx *sqlx.Tx, reference string,
 ) error {
 	_, err := tx.ExecContext(ctx, deleteHeldTransactionByReferenceQuery, reference)
 	return err
@@ -214,9 +198,7 @@ func (r *repo) CreateReturnTx(ctx context.Context, tx *sqlx.Tx, rtn model.Return
 }
 
 func (r *repo) BulkCreateReturnItemsTx(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	returnItems []model.ReturnItems,
+	ctx context.Context, tx *sqlx.Tx, returnItems []model.ReturnItems,
 ) error {
 	_, err := tx.NamedExecContext(ctx, bulkCreateReturnItemQuery, returnItems)
 	if err != nil {
@@ -282,9 +264,7 @@ func (r *repo) FetchSaleByKeyTx(
 }
 
 func (r *repo) FetchAllSaleReturns(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	saleID int,
+	ctx context.Context, tx *sqlx.Tx, saleID int,
 ) ([]model.ReturnItems, error) {
 	var returnItems []model.ReturnItems
 	err := tx.SelectContext(ctx, &returnItems, fetchReturnsForSaleBySaleIDQuery, saleID)
@@ -295,8 +275,7 @@ func (r *repo) FetchAllSaleReturns(
 }
 
 func (r *repo) BulkFetchReturnItemsBySaleIDs(
-	ctx context.Context,
-	saleIDs []int,
+	ctx context.Context, saleIDs []int,
 ) ([]model.ReturnItemWithSale, error) {
 	var returnItems []model.ReturnItemWithSale
 	err := r.Data.SelectContext(ctx, &returnItems, bulkFetchReturnsForSaleBySaleIDQuery, saleIDs)

@@ -235,11 +235,7 @@ func (c *inventoryController) ClosePurchaseOrder(w http.ResponseWriter, r *http.
 	}
 	userID, _ := r.Context().Value(constant.UserIDKey).(int)
 	if err := c.service.ClosePurchaseOrder(
-		r.Context(),
-		id,
-		req.Version,
-		req.Reason,
-		userID,
+		r.Context(), id, req.Version, req.Reason, userID,
 	); err != nil {
 		respondServiceError(w, err, "could not close purchase order")
 		return
@@ -530,9 +526,7 @@ func (c *inventoryController) UpdateProduct(w http.ResponseWriter, r *http.Reque
 	}
 
 	helper.JSONResponse(
-		w,
-		http.StatusOK,
-		map[string]string{"message": "Product updated successfully"},
+		w, http.StatusOK, map[string]string{"message": "Product updated successfully"},
 	)
 }
 

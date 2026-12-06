@@ -47,9 +47,7 @@ func (c *adminController) CreatePermission(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := c.adminService.CreatePermission(
-		r.Context(),
-		params.Resource,
-		params.Action,
+		r.Context(), params.Resource, params.Action,
 	); err != nil {
 		var httperr *httperror.HTTPError
 		if errors.As(err, &httperr) {
@@ -251,9 +249,7 @@ func (c *adminController) ResetUserPassword(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := c.adminService.ResetUserPassword(
-		r.Context(),
-		userID,
-		params.NewPassword,
+		r.Context(), userID, params.NewPassword,
 	); err != nil {
 		var httperr *httperror.HTTPError
 		if errors.As(err, &httperr) {
@@ -265,9 +261,7 @@ func (c *adminController) ResetUserPassword(w http.ResponseWriter, r *http.Reque
 	}
 
 	helper.JSONResponse(
-		w,
-		http.StatusOK,
-		map[string]string{"message": "Password reset successfully"},
+		w, http.StatusOK, map[string]string{"message": "Password reset successfully"},
 	)
 }
 

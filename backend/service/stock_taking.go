@@ -27,8 +27,7 @@ func NewStockTakingService(repo repository.PharmacyRepository) *stockTakingServi
 }
 
 func (s *stockTakingService) CreateStockTaking(
-	ctx context.Context,
-	data types.StockTakingData,
+	ctx context.Context, data types.StockTakingData,
 ) (int, error) {
 	active, err := s.repo.HasActiveStockTaking(ctx)
 	if err != nil {
@@ -69,8 +68,7 @@ func (s *stockTakingService) CreateStockTaking(
 }
 
 func (s *stockTakingService) FetchStockTaking(
-	ctx context.Context,
-	stockTakingID int,
+	ctx context.Context, stockTakingID int,
 ) (types.StockTakingData, error) {
 	if stockTakingID <= 0 {
 		return types.StockTakingData{}, httperror.BadRequest("invalid stock taking id", nil)
@@ -92,8 +90,7 @@ func (s *stockTakingService) FetchStockTaking(
 }
 
 func (s *stockTakingService) FetchStockTakingItems(
-	ctx context.Context,
-	stockTakingID int,
+	ctx context.Context, stockTakingID int,
 ) (types.StockTakingItems, error) {
 	if stockTakingID <= 0 {
 		return nil, httperror.BadRequest("invalid stock taking id", nil)

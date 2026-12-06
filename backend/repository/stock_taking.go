@@ -12,8 +12,7 @@ import (
 )
 
 func (r *repo) CreateStockTaking(
-	ctx context.Context,
-	stockTakingData model.StockTaking,
+	ctx context.Context, stockTakingData model.StockTaking,
 ) (int, error) {
 	var id int
 	err := r.Data.QueryRowContext(
@@ -43,8 +42,7 @@ func (r *repo) GetStockTaking(ctx context.Context, stockTakingID int) (model.Sto
 }
 
 func (r *repo) GetStockTakingItems(
-	ctx context.Context,
-	stockTakingID int,
+	ctx context.Context, stockTakingID int,
 ) (types.StockTakingItems, error) {
 	var stockTakingItems types.StockTakingItems
 
@@ -117,9 +115,7 @@ func (r *repo) CountedStockTakingItemsTx(
 }
 
 func (r *repo) CompleteStockTakingTx(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	stockTakingID, userID int,
+	ctx context.Context, tx *sqlx.Tx, stockTakingID, userID int,
 ) error {
 	_, err := tx.ExecContext(
 		ctx,

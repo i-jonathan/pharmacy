@@ -31,34 +31,25 @@ type UserService interface {
 type InventoryService interface {
 	StockAdjustmentService
 	SavePurchaseOrder(
-		ctx context.Context,
-		order types.PurchaseOrderRequest,
-		userID int,
+		ctx context.Context, order types.PurchaseOrderRequest, userID int,
 	) (int, error)
 	ListPurchaseOrders(ctx context.Context, view string, userID int) ([]types.PurchaseOrder, error)
 	GetPurchaseOrder(ctx context.Context, id, userID int) (types.PurchaseOrder, error)
 	ClosePurchaseOrder(ctx context.Context, id, version int, reason string, userID int) error
 	MovePurchaseOrderOutstanding(
-		ctx context.Context,
-		id, version int,
-		supplierName, reason string,
-		userID int,
+		ctx context.Context, id, version int, supplierName, reason string, userID int,
 	) (int, error)
 	GetPurchaseOrderHistory(ctx context.Context, id, userID int) ([]types.AuditRecord, error)
 	SubmitPurchaseOrder(ctx context.Context, id, version, userID int) error
 	MergePurchaseOrder(
-		ctx context.Context,
-		id int,
-		req types.MergePurchaseOrderRequest,
-		userID int,
+		ctx context.Context, id int, req types.MergePurchaseOrderRequest, userID int,
 	) error
 	WithdrawPurchaseOrder(ctx context.Context, id, version, userID int) error
 	ApprovePurchaseOrder(ctx context.Context, id, version, userID int) error
 	RejectPurchaseOrder(ctx context.Context, id, version int, reason string, userID int) error
 	CountPendingPurchaseOrders(ctx context.Context) (types.PendingPurchaseOrders, error)
 	CreateProduct(
-		ctx context.Context,
-		params types.CreateProductRequest,
+		ctx context.Context, params types.CreateProductRequest,
 	) (types.AddItemResponse, error)
 	UpdateProduct(ctx context.Context, id int, params types.UpdateProductRequest) error
 	FetchCategories(ctx context.Context) ([]types.CategoriesResponse, error)
@@ -71,8 +62,7 @@ type InventoryService interface {
 	FetchInventory(ctx context.Context) (*model.Inventory, error)
 	FetchProductByID(ctx context.Context, id int) (types.ProductResult, error)
 	FetchReceivingBatches(
-		ctx context.Context,
-		filter types.SaleFilter,
+		ctx context.Context, filter types.SaleFilter,
 	) ([]types.ReceivedBatch, error)
 	GetTopSellingProducts(ctx context.Context, limit int) ([]types.TopSellingProductData, error)
 }
@@ -134,8 +124,7 @@ type StockTakingService interface {
 
 type DashboardService interface {
 	GetDashboardData(
-		ctx context.Context,
-		startDate, endDate *time.Time,
+		ctx context.Context, startDate, endDate *time.Time,
 	) (*types.DashboardResponse, error)
 }
 

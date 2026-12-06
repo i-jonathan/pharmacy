@@ -84,8 +84,7 @@ func TestPurchaseOrderMigrationBackfillsSuppliers(t *testing.T) {
 	}
 	var original string
 	if err := db.Get(
-		&original,
-		`SELECT supplier_name FROM receiving_batch WHERE supplier_name LIKE '  %'`,
+		&original, `SELECT supplier_name FROM receiving_batch WHERE supplier_name LIKE '  %'`,
 	); err != nil ||
 		original != "  FIDSON" {
 		t.Fatalf("the name written on a receipt must not be rewritten: %q %v", original, err)
@@ -162,9 +161,7 @@ func TestAuditLogIsAppendOnly(t *testing.T) {
 		t.Fatalf("the entry must survive, got %d rows", n)
 	}
 	if action := count(
-		t,
-		db,
-		`SELECT count(*) FROM audit_log WHERE action = 'created'`,
+		t, db, `SELECT count(*) FROM audit_log WHERE action = 'created'`,
 	); action != 1 {
 		t.Fatal("the entry must be unchanged")
 	}
@@ -179,10 +176,7 @@ func TestPurchaseOrderMigrationRollsBackCleanly(t *testing.T) {
 
 	for _, table := range []string{"supplier", "purchase_order", "purchase_order_item"} {
 		if n := count(
-			t,
-			db,
-			`SELECT count(*) FROM information_schema.tables WHERE table_name = $1`,
-			table,
+			t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = $1`, table,
 		); n != 0 {
 			t.Fatalf("table %s should be gone after rollback", table)
 		}
@@ -212,24 +206,18 @@ func TestAuditLogMigrationRollsBackCleanly(t *testing.T) {
 
 	testdb.Rollback(t, db, auditLogMigration)
 	if n := count(
-		t,
-		db,
-		`SELECT count(*) FROM information_schema.tables WHERE table_name = 'audit_log'`,
+		t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'audit_log'`,
 	); n != 0 {
 		t.Fatal("audit_log should be gone after rollback")
 	}
 	if n := count(
-		t,
-		db,
-		`SELECT count(*) FROM pg_proc WHERE proname = 'audit_log_append_only'`,
+		t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'audit_log_append_only'`,
 	); n != 0 {
 		t.Fatal("the trigger function should be gone after rollback")
 	}
 	// The purchase order schema from the previous migration is untouched.
 	if n := count(
-		t,
-		db,
-		`SELECT count(*) FROM information_schema.tables WHERE table_name = 'purchase_order'`,
+		t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'purchase_order'`,
 	); n != 1 {
 		t.Fatal("purchase orders must survive rolling back the audit log")
 	}
@@ -284,9 +272,7 @@ func TestApprovalMigrationAddsDraftStatesAndRollsBackSafely(t *testing.T) {
 		t.Fatalf("no order may be lost on rollback, got %d", n)
 	}
 	if n := count(
-		t,
-		db,
-		`SELECT count(*) FROM purchase_order WHERE status IN ('draft', 'pending_approval')`,
+		t, db, `SELECT count(*) FROM purchase_order WHERE status IN ('draft', 'pending_approval')`,
 	); n != 0 {
 		t.Fatalf("drafts cannot exist under the old rules, got %d", n)
 	}
@@ -364,9 +350,7 @@ func TestPurchaseOrderPermissionsMigration(t *testing.T) {
 		t.Fatal("rollback should remove the grants")
 	}
 	if n := count(
-		t,
-		db,
-		`SELECT count(*) FROM permissions WHERE resource = 'PurchaseOrder'`,
+		t, db, `SELECT count(*) FROM permissions WHERE resource = 'PurchaseOrder'`,
 	); n != 0 {
 		t.Fatalf("rollback should remove the permissions, got %d", n)
 	}
@@ -532,8 +516,7 @@ func TestCustomerMigration(t *testing.T) {
 		Version int  `db:"version"`
 	}
 	if err = db.Get(
-		&c,
-		`SELECT contact_consent, version FROM customer WHERE name = 'Walk-in one'`,
+		&c, `SELECT contact_consent, version FROM customer WHERE name = 'Walk-in one'`,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -627,9 +610,7 @@ func TestSalesCustomerMigration(t *testing.T) {
 	// A customer with sales can't be deleted from under them.
 	mustFail(t, db, "sales_customer_id_fkey", `DELETE FROM customer WHERE id = $1`, customer)
 	if n := count(
-		t,
-		db,
-		`SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`,
+		t, db, `SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`,
 	); n != 1 {
 		t.Fatalf("expected the sales_customer_idx index, got %d", n)
 	}
@@ -641,9 +622,7 @@ func TestSalesCustomerMigration(t *testing.T) {
 	}
 	testdb.Migrate(t, db, salesCustomerMigration-1, salesCustomerMigration)
 	if n := count(
-		t,
-		db,
-		`SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`,
+		t, db, `SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`,
 	); n != 1 {
 		t.Fatalf("expected the index again after re-applying, got %d", n)
 	}

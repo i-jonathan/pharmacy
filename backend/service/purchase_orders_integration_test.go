@@ -607,9 +607,7 @@ func TestAuditTrailOfAnOrder(t *testing.T) {
 	}
 
 	if _, err = f.svc.GetPurchaseOrderHistory(
-		f.ctx,
-		9999,
-		f.uid,
+		f.ctx, 9999, f.uid,
 	); status(
 		err,
 	) != http.StatusNotFound {
@@ -671,9 +669,7 @@ func TestApprovalWorkflow(t *testing.T) {
 
 	// A cashier writes a draft. It cannot be received against, and managers can already see it.
 	id, err := f.svc.SavePurchaseOrder(
-		drafter,
-		types.PurchaseOrderRequest{Supplier: "Emzor", Items: items},
-		cashier,
+		drafter, types.PurchaseOrderRequest{Supplier: "Emzor", Items: items}, cashier,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -705,9 +701,7 @@ func TestApprovalWorkflow(t *testing.T) {
 		t.Fatalf("someone without purchase order rights must not see the draft, got %v", err)
 	}
 	if _, err = f.svc.SavePurchaseOrder(
-		outsider,
-		types.PurchaseOrderRequest{ID: id, Version: draft.Version, Items: items},
-		other,
+		outsider, types.PurchaseOrderRequest{ID: id, Version: draft.Version, Items: items}, other,
 	); status(
 		err,
 	) != http.StatusForbidden {
@@ -743,10 +737,7 @@ func TestApprovalWorkflow(t *testing.T) {
 	// "I'm done": anyone who can draft submits, not only the author. After that only a manager
 	// can change it, unless it is pulled back to a draft.
 	if err = f.svc.SubmitPurchaseOrder(
-		outsider,
-		id,
-		draft.Version,
-		other,
+		outsider, id, draft.Version, other,
 	); status(
 		err,
 	) != http.StatusForbidden {
@@ -770,20 +761,14 @@ func TestApprovalWorkflow(t *testing.T) {
 
 	// The author spots a mistake and pulls it back, edits it and submits it again.
 	if err = f.svc.WithdrawPurchaseOrder(
-		outsider,
-		id,
-		submitted.Version,
-		other,
+		outsider, id, submitted.Version, other,
 	); status(
 		err,
 	) != http.StatusForbidden {
 		t.Fatalf("someone without purchase order rights cannot pull it back, got %v", err)
 	}
 	if err = f.svc.WithdrawPurchaseOrder(
-		drafter,
-		id,
-		submitted.Version-1,
-		cashier,
+		drafter, id, submitted.Version-1, cashier,
 	); status(
 		err,
 	) != http.StatusConflict {
@@ -797,10 +782,7 @@ func TestApprovalWorkflow(t *testing.T) {
 		t.Fatalf("unexpected pulled back order: %+v", withdrawn)
 	}
 	if err = f.svc.WithdrawPurchaseOrder(
-		drafter,
-		id,
-		withdrawn.Version,
-		cashier,
+		drafter, id, withdrawn.Version, cashier,
 	); status(
 		err,
 	) != http.StatusConflict {
@@ -828,10 +810,7 @@ func TestApprovalWorkflow(t *testing.T) {
 
 	// A cashier cannot approve; the manager edits, then approves.
 	if err = f.svc.ApprovePurchaseOrder(
-		drafter,
-		id,
-		submitted.Version,
-		cashier,
+		drafter, id, submitted.Version, cashier,
 	); status(
 		err,
 	) != http.StatusForbidden {
@@ -855,10 +834,7 @@ func TestApprovalWorkflow(t *testing.T) {
 		t.Fatalf("a manager's edit keeps the order pending: %+v", edited)
 	}
 	if err = f.svc.ApprovePurchaseOrder(
-		f.ctx,
-		id,
-		submitted.Version,
-		f.uid,
+		f.ctx, id, submitted.Version, f.uid,
 	); status(
 		err,
 	) != http.StatusConflict {
@@ -872,10 +848,7 @@ func TestApprovalWorkflow(t *testing.T) {
 		t.Fatalf("unexpected approved order: %+v", approved)
 	}
 	if err = f.svc.ApprovePurchaseOrder(
-		f.ctx,
-		id,
-		approved.Version,
-		f.uid,
+		f.ctx, id, approved.Version, f.uid,
 	); status(
 		err,
 	) != http.StatusConflict {
@@ -884,17 +857,14 @@ func TestApprovalWorkflow(t *testing.T) {
 
 	// Cashiers still see it, read-only, in the active tab as well, and can read its history.
 	if got, err := f.svc.GetPurchaseOrder(
-		drafter,
-		id,
-		cashier,
+		drafter, id, cashier,
 	); err != nil ||
 		got.Status != "open" {
 		t.Fatalf("the author should still see the approved order: %+v %v", got, err)
 	}
 	if active, _ := f.svc.ListPurchaseOrders(stranger, "active", other); len(active) != 1 {
 		t.Fatalf(
-			"another drafter should see the approved order in the active tab, got %d",
-			len(active),
+			"another drafter should see the approved order in the active tab, got %d", len(active),
 		)
 	}
 	if _, err = f.svc.SavePurchaseOrder(
@@ -907,11 +877,7 @@ func TestApprovalWorkflow(t *testing.T) {
 		t.Fatalf("the author cannot edit an approved order, got %v", err)
 	}
 	if err = f.svc.ClosePurchaseOrder(
-		drafter,
-		id,
-		approved.Version,
-		"no longer needed",
-		cashier,
+		drafter, id, approved.Version, "no longer needed", cashier,
 	); status(
 		err,
 	) != http.StatusForbidden {
@@ -940,9 +906,7 @@ func TestApprovalWorkflow(t *testing.T) {
 		t.Fatalf("another drafter may read the activity, got %v", err)
 	}
 	if _, err = f.svc.GetPurchaseOrderHistory(
-		outsider,
-		id,
-		other,
+		outsider, id, other,
 	); status(
 		err,
 	) != http.StatusNotFound {
@@ -978,44 +942,28 @@ func TestRejectingADraft(t *testing.T) {
 	}
 	draft := f.get(t, id)
 	if err = f.svc.RejectPurchaseOrder(
-		drafter,
-		id,
-		draft.Version,
-		"not needed",
-		cashier,
+		drafter, id, draft.Version, "not needed", cashier,
 	); status(
 		err,
 	) != http.StatusForbidden {
 		t.Fatalf("a cashier cannot reject, got %v", err)
 	}
 	if err = f.svc.RejectPurchaseOrder(
-		f.ctx,
-		id,
-		draft.Version,
-		"",
-		f.uid,
+		f.ctx, id, draft.Version, "", f.uid,
 	); status(
 		err,
 	) != http.StatusBadRequest {
 		t.Fatalf("rejecting needs a reason, got %v", err)
 	}
 	if err = f.svc.ClosePurchaseOrder(
-		f.ctx,
-		id,
-		draft.Version,
-		"not needed",
-		f.uid,
+		f.ctx, id, draft.Version, "not needed", f.uid,
 	); status(
 		err,
 	) != http.StatusConflict {
 		t.Fatalf("an unapproved order is rejected, not closed, got %v", err)
 	}
 	if err = f.svc.RejectPurchaseOrder(
-		f.ctx,
-		id,
-		draft.Version,
-		"we already have stock",
-		f.uid,
+		f.ctx, id, draft.Version, "we already have stock", f.uid,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -1033,16 +981,12 @@ func TestManagersCreateApprovedOrdersAndOthersNeedPermission(t *testing.T) {
 	f := newFixture(t)
 	items := []types.PurchaseOrderItem{{Name: "Thing", Quantity: 1}}
 	if po := f.order(
-		t,
-		"Emzor",
-		items...); po.Status != "open" || po.ApprovedBy != "tester" ||
+		t, "Emzor", items...); po.Status != "open" || po.ApprovedBy != "tester" ||
 		po.ApprovedAt == nil {
 		t.Fatalf("a manager's order starts open and approved by its author: %+v", po)
 	}
 	if _, err := f.svc.SavePurchaseOrder(
-		asUser(),
-		types.PurchaseOrderRequest{Items: items},
-		f.uid,
+		asUser(), types.PurchaseOrderRequest{Items: items}, f.uid,
 	); status(
 		err,
 	) != http.StatusForbidden {
@@ -1102,9 +1046,7 @@ func TestMergeDraftIntoOpenOrder(t *testing.T) {
 	}
 	if merged.ApprovedAt != nil || merged.ApprovedBy != "" {
 		t.Fatalf(
-			"the approval stamp should be cleared, got %v %q",
-			merged.ApprovedAt,
-			merged.ApprovedBy,
+			"the approval stamp should be cleared, got %v %q", merged.ApprovedAt, merged.ApprovedBy,
 		)
 	}
 	if merged.Supplier != "Emzor" {
@@ -1149,14 +1091,11 @@ func TestMergeRefusesAnOrderWithReceivedStock(t *testing.T) {
 		t.Fatalf("expected 409, got %v", err)
 	}
 	if got := f.get(
-		t,
-		open.ID,
+		t, open.ID,
 	); got.Status != constant.PurchaseOrderPartial ||
 		len(got.Items) != 1 {
 		t.Fatalf(
-			"the partial order must be untouched, got %s with %d lines",
-			got.Status,
-			len(got.Items),
+			"the partial order must be untouched, got %s with %d lines", got.Status, len(got.Items),
 		)
 	}
 	if got := f.get(t, draft.ID); got.Status != constant.PurchaseOrderDraft {

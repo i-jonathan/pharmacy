@@ -30,38 +30,23 @@ type UserRepository interface {
 type InventoryRepository interface {
 	FindOrCreateSupplierTx(ctx context.Context, tx *sqlx.Tx, name string) (types.Supplier, error)
 	CreatePurchaseOrderTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		order types.NewPurchaseOrder,
+		ctx context.Context, tx *sqlx.Tx, order types.NewPurchaseOrder,
 	) (int, error)
 	GetPurchaseOrderForUpdateTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		id int,
+		ctx context.Context, tx *sqlx.Tx, id int,
 	) (types.PurchaseOrder, error)
 	UpdatePurchaseOrderHeaderTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		id int,
-		header types.NewPurchaseOrder,
+		ctx context.Context, tx *sqlx.Tx, id int, header types.NewPurchaseOrder,
 	) error
 	InsertPurchaseOrderItemTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		orderID int,
-		item types.PurchaseOrderItem,
+		ctx context.Context, tx *sqlx.Tx, orderID int, item types.PurchaseOrderItem,
 	) error
 	UpdatePurchaseOrderItemTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		orderID int,
-		item types.PurchaseOrderItem,
+		ctx context.Context, tx *sqlx.Tx, orderID int, item types.PurchaseOrderItem,
 	) error
 	DeletePurchaseOrderItemTx(ctx context.Context, tx *sqlx.Tx, orderID, itemID int) error
 	ReceivePurchaseOrderItemTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		orderID, itemID, productID, quantity int,
+		ctx context.Context, tx *sqlx.Tx, orderID, itemID, productID, quantity int,
 	) error
 	RefreshPurchaseOrderStatusTx(ctx context.Context, tx *sqlx.Tx, id int) error
 	ClosePurchaseOrderTx(ctx context.Context, tx *sqlx.Tx, id int) error
@@ -70,10 +55,7 @@ type InventoryRepository interface {
 	ApprovePurchaseOrderTx(ctx context.Context, tx *sqlx.Tx, id, approverID int) error
 	CountPendingPurchaseOrders(ctx context.Context) (map[string]int, error)
 	ListPurchaseOrders(
-		ctx context.Context,
-		statuses []string,
-		limit int,
-		createdBy *int,
+		ctx context.Context, statuses []string, limit int, createdBy *int,
 	) ([]types.PurchaseOrder, error)
 	GetPurchaseOrder(ctx context.Context, id int) (types.PurchaseOrder, error)
 	PurchaseOrderExists(ctx context.Context, id int) (bool, error)
@@ -88,16 +70,11 @@ type InventoryRepository interface {
 	UpdateProductTx(ctx context.Context, tx *sqlx.Tx, product model.Product) error
 
 	CreateProductPriceTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		productPrice model.ProductPrice,
+		ctx context.Context, tx *sqlx.Tx, productPrice model.ProductPrice,
 	) (int, error)
 	UpdateProductPriceTx(ctx context.Context, tx *sqlx.Tx, price model.ProductPrice) error
 	UpdateProductPriceByIDTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		priceID int,
-		price model.ProductPrice,
+		ctx context.Context, tx *sqlx.Tx, priceID int, price model.ProductPrice,
 	) error
 	DeleteProductPriceTx(ctx context.Context, tx *sqlx.Tx, priceID int) error
 
@@ -107,42 +84,30 @@ type InventoryRepository interface {
 	SearchSuppliersName(ctx context.Context, query string) ([]string, error)
 	FetchDefaultPriceID(ctx context.Context, productID int) (int, error)
 	CreateReceivingBatchTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		receivingBatch model.ReceivingBatch,
+		ctx context.Context, tx *sqlx.Tx, receivingBatch model.ReceivingBatch,
 	) (int, error)
 	CreateStockMovementTx(ctx context.Context, tx *sqlx.Tx, stockMovement model.StockMovement) error
 	BulkCreateProductBatchTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		productBatches []model.ProductBatch,
+		ctx context.Context, tx *sqlx.Tx, productBatches []model.ProductBatch,
 	) ([]types.BatchInsertReturn, error)
 	BulkCreateStockMovementTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		stockMovements []model.StockMovement,
+		ctx context.Context, tx *sqlx.Tx, stockMovements []model.StockMovement,
 	) error
 	BulkUpdateProductPricesTx(ctx context.Context, tx *sqlx.Tx, updateValues []map[string]any) error
 	BulkFetchProductByIDsTx(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		productIDs []int,
+		ctx context.Context, tx *sqlx.Tx, productIDs []int,
 	) ([]model.Product, error)
 	UpdateProductCurrentExpiryAfterReceiving(
-		ctx context.Context,
-		productID int,
-		expiryDate time.Time,
+		ctx context.Context, productID int, expiryDate time.Time,
 	) error
 	FetchInventoryItems(ctx context.Context) ([]model.InventoryItem, error)
 	FetchPriceByID(ctx context.Context, priceID int) (model.ProductPrice, error)
 	FetchProductByIDWithPrices(ctx context.Context, id int) (model.Product, error)
 	FetchReceivingBatches(
-		ctx context.Context,
-		startDate, endDate *time.Time,
+		ctx context.Context, startDate, endDate *time.Time,
 	) ([]types.ReceivedBatch, error)
 	FetchBatchItemsByReceivingBatchID(
-		ctx context.Context,
-		batchID int,
+		ctx context.Context, batchID int,
 	) ([]types.ReceivedBatchItem, error)
 }
 
@@ -242,23 +207,18 @@ type SaleRepository interface {
 	CreateSaleTx(ctx context.Context, tx *sqlx.Tx, sale model.Sale) (int, error)
 	BulkCreateSaleItemsTx(ctx context.Context, tx *sqlx.Tx, saleItems []model.SaleItem) error
 	BulkCreateSalePaymentsTX(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		salePayments []model.SalePayment,
+		ctx context.Context, tx *sqlx.Tx, salePayments []model.SalePayment,
 	) error
 	FetchSalesTx(ctx context.Context, tx *sqlx.Tx, filter types.SaleFilter) ([]model.Sale, error)
 	CountSales(ctx context.Context, filter types.SaleFilter) (int, error)
 	SumSalesTotal(ctx context.Context, filter types.SaleFilter) (int, error)
 	BulkFetchSaleItems(ctx context.Context, tx *sqlx.Tx, saleIDs []int) ([]model.SaleItem, error)
 	BulkFetchSalePayments(
-		ctx context.Context,
-		tx *sqlx.Tx,
-		saleIDs []int,
+		ctx context.Context, tx *sqlx.Tx, saleIDs []int,
 	) ([]model.SalePayment, error)
 	SaveHeldTransaction(ctx context.Context, transaction model.HeldTransaction) error
 	FetchHeldTransactionsByType(
-		ctx context.Context,
-		transactionType constant.HoldTransactionType,
+		ctx context.Context, transactionType constant.HoldTransactionType,
 	) ([]model.HeldTransaction, error)
 	DeleteHeldTransactionByReference(ctx context.Context, reference string) error
 	DeleteHeldTransactionByReferenceTx(ctx context.Context, tx *sqlx.Tx, reference string) error
@@ -281,8 +241,7 @@ type ReturnRepository interface {
 	BulkCreateReturnItemsTx(ctx context.Context, tx *sqlx.Tx, returnItems []model.ReturnItems) error
 	FetchAllSaleReturns(ctx context.Context, tx *sqlx.Tx, saleID int) ([]model.ReturnItems, error)
 	BulkFetchReturnItemsBySaleIDs(
-		ctx context.Context,
-		saleIDs []int,
+		ctx context.Context, saleIDs []int,
 	) ([]model.ReturnItemWithSale, error)
 	SumReturnTotal(ctx context.Context, filter types.SaleFilter) (int, error)
 }
@@ -314,27 +273,20 @@ type DashboardRepository interface {
 	GetExpiringCount(ctx context.Context) (int, error)
 	GetLowStockItems(ctx context.Context) ([]model.LowStockItem, error)
 	GetSalesByCategory(
-		ctx context.Context,
-		startDate, endDate time.Time,
+		ctx context.Context, startDate, endDate time.Time,
 	) ([]model.SalesByCategory, error)
 	GetExpiringItems(
-		ctx context.Context,
-		startDate, endDate time.Time,
+		ctx context.Context, startDate, endDate time.Time,
 	) ([]model.ExpiringItem, error)
 	GetExpiringItemsByCategory(
-		ctx context.Context,
-		startDate, endDate time.Time,
+		ctx context.Context, startDate, endDate time.Time,
 	) ([]model.ExpiryByCategory, error)
 	GetTopSellingProducts(
-		ctx context.Context,
-		startDate, endDate time.Time,
-		limit int,
+		ctx context.Context, startDate, endDate time.Time, limit int,
 	) ([]model.TopSellingProduct, error)
 	GetTopSellingProductsAllTime(ctx context.Context, limit int) ([]model.TopSellingProduct, error)
 	GetRecentSales(
-		ctx context.Context,
-		startDate, endDate time.Time,
-		limit int,
+		ctx context.Context, startDate, endDate time.Time, limit int,
 	) ([]model.RecentTransaction, error)
 }
 

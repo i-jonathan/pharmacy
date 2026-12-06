@@ -17,9 +17,7 @@ import (
 
 func main() {
 	dsn := flag.String(
-		"dsn",
-		"",
-		"connection string of an empty, migrated database on this machine",
+		"dsn", "", "connection string of an empty, migrated database on this machine",
 	)
 	throwaway := flag.Bool("throwaway", false,
 		"confirm the database is disposable (a tunnel to a real database also looks local)")

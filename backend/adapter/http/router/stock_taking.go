@@ -12,17 +12,14 @@ import (
 )
 
 func InitStockTakingRouter(
-	svc service.StockTakingService,
-	tmpl *template.Template,
-	wsHub *websocket.Hub,
+	svc service.StockTakingService, tmpl *template.Template, wsHub *websocket.Hub,
 ) http.Handler {
 	stockTakingController := controller.NewStockTakingController(svc, wsHub)
 	stockTakingMux := http.NewServeMux()
 
 	stockTakingMux.HandleFunc(http.MethodGet+" /api/list", stockTakingController.ListStockTakings)
 	stockTakingMux.HandleFunc(
-		http.MethodPost+" /api/create",
-		stockTakingController.CreateStockTaking,
+		http.MethodPost+" /api/create", stockTakingController.CreateStockTaking,
 	)
 	stockTakingMux.HandleFunc(http.MethodGet+" /api/{id}", stockTakingController.FetchStockTaking)
 	stockTakingMux.Handle(
@@ -33,8 +30,7 @@ func InitStockTakingRouter(
 		),
 	)
 	stockTakingMux.HandleFunc(
-		http.MethodGet+" /api/{id}/items",
-		stockTakingController.FetchStockTakingItems,
+		http.MethodGet+" /api/{id}/items", stockTakingController.FetchStockTakingItems,
 	)
 	stockTakingMux.HandleFunc(
 		http.MethodPost+" /api/{id}/item/{product_id}",

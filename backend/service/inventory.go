@@ -24,19 +24,16 @@ func NewInventoryService(repo repository.PharmacyRepository) *inventoryService {
 }
 
 func (s *inventoryService) CreateProduct(
-	ctx context.Context,
-	params types.CreateProductRequest,
+	ctx context.Context, params types.CreateProductRequest,
 ) (types.AddItemResponse, error) {
 	if params.Name == "" {
 		return types.AddItemResponse{}, httperror.BadRequest(
-			"product name is required",
-			fmt.Errorf("empty name"),
+			"product name is required", fmt.Errorf("empty name"),
 		)
 	}
 	if params.CategoryID <= 0 {
 		return types.AddItemResponse{}, httperror.BadRequest(
-			"category is required",
-			fmt.Errorf("invalid category"),
+			"category is required", fmt.Errorf("invalid category"),
 		)
 	}
 	costKobo, err := positivePriceKobo("cost price", params.CostPrice)
@@ -84,8 +81,7 @@ func (s *inventoryService) CreateProduct(
 	if err != nil {
 		log.Println(err)
 		return types.AddItemResponse{}, httperror.ServerError(
-			"failed to update product default price",
-			err,
+			"failed to update product default price", err,
 		)
 	}
 
@@ -123,8 +119,7 @@ func (s *inventoryService) FetchCategories(
 }
 
 func (s *inventoryService) SearchProducts(
-	ctx context.Context,
-	query string,
+	ctx context.Context, query string,
 ) ([]types.ProductResult, error) {
 	products, err := s.repo.SearchProductByName(ctx, strings.ToLower(query))
 	if err != nil {
@@ -170,8 +165,7 @@ func (s *inventoryService) SearchForSuppliers(ctx context.Context, query string)
 }
 
 func (s *inventoryService) ReceiveProductSupply(
-	ctx context.Context,
-	params types.ReceiveSupplyRequest,
+	ctx context.Context, params types.ReceiveSupplyRequest,
 ) error {
 	log.Printf("Starting receive items process for %d products", len(params.Products))
 
@@ -198,8 +192,7 @@ func (s *inventoryService) ReceiveProductSupply(
 		// Validate expiry date is not in the past
 		if !value.Expiry.IsZero() && value.Expiry.Before(time.Now()) {
 			return httperror.BadRequest(
-				fmt.Sprintf("product %d: expiry date is in the past", i+1),
-				fmt.Errorf("expired"),
+				fmt.Sprintf("product %d: expiry date is in the past", i+1), fmt.Errorf("expired"),
 			)
 		}
 	}
@@ -373,9 +366,7 @@ func (s *inventoryService) ReceiveProductSupply(
 	// Update product current expiry dates AFTER successful transaction commit
 	for _, item := range params.Products {
 		if err := s.repo.UpdateProductCurrentExpiryAfterReceiving(
-			ctx,
-			item.ID,
-			item.Expiry,
+			ctx, item.ID, item.Expiry,
 		); err != nil {
 			log.Printf("Failed to update current expiry for product %d: %v", item.ID, err)
 			// Don't fail the overall operation, just log the error
@@ -416,8 +407,7 @@ func priceReceiveItem(n int, item types.ReceiveItem) (pricedReceiveItem, error) 
 }
 
 func (s *inventoryService) HoldReceivingItems(
-	ctx context.Context,
-	holdRequest types.HoldTransactionRequest,
+	ctx context.Context, holdRequest types.HoldTransactionRequest,
 ) error {
 	reference := holdRequest.Reference
 	if reference == "" {
@@ -493,9 +483,7 @@ func (s *inventoryService) FetchInventory(ctx context.Context) (*model.Inventory
 }
 
 func (s *inventoryService) UpdateProduct(
-	ctx context.Context,
-	id int,
-	params types.UpdateProductRequest,
+	ctx context.Context, id int, params types.UpdateProductRequest,
 ) error {
 	costKobo, err := positivePriceKobo("cost price", params.CostPrice)
 	if err != nil {
@@ -603,8 +591,7 @@ func (s *inventoryService) UpdateProduct(
 }
 
 func (s *inventoryService) FetchProductByID(
-	ctx context.Context,
-	id int,
+	ctx context.Context, id int,
 ) (types.ProductResult, error) {
 	product, err := s.repo.FetchProductByIDWithPrices(ctx, id)
 	if err != nil {
@@ -641,8 +628,7 @@ func (s *inventoryService) FetchProductByID(
 }
 
 func (s *inventoryService) GetTopSellingProducts(
-	ctx context.Context,
-	limit int,
+	ctx context.Context, limit int,
 ) ([]types.TopSellingProductData, error) {
 	products, err := s.repo.GetTopSellingProductsAllTime(ctx, limit)
 	if err != nil {
@@ -663,8 +649,7 @@ func (s *inventoryService) GetTopSellingProducts(
 }
 
 func (s *inventoryService) FetchReceivingBatches(
-	ctx context.Context,
-	filter types.SaleFilter,
+	ctx context.Context, filter types.SaleFilter,
 ) ([]types.ReceivedBatch, error) {
 	batches, err := s.repo.FetchReceivingBatches(ctx, filter.StartDate, filter.EndDate)
 	if err != nil {

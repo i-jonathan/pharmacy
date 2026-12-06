@@ -96,11 +96,7 @@ func (u *User) VerifyPassword(hash string) (bool, error) {
 
 	passConfig := &passwordConfig{}
 	_, err = fmt.Sscanf(
-		parts[3],
-		"m=%d,t=%d,p=%d",
-		&passConfig.memory,
-		&passConfig.time,
-		&passConfig.threads,
+		parts[3], "m=%d,t=%d,p=%d", &passConfig.memory, &passConfig.time, &passConfig.threads,
 	)
 	if err != nil {
 		return false, err

@@ -214,8 +214,7 @@ func (s *saleService) CreateSale(ctx context.Context, saleParams types.Sale) (st
 }
 
 func (s *saleService) FetchSalesHistory(
-	ctx context.Context,
-	filter types.SaleFilter,
+	ctx context.Context, filter types.SaleFilter,
 ) (types.SaleHistory, error) {
 	var (
 		totalCount        int
@@ -270,8 +269,7 @@ func (s *saleService) FetchSalesHistory(
 
 		for i := range payments {
 			salesByID[payments[i].SaleID].Payments = append(
-				salesByID[payments[i].SaleID].Payments,
-				payments[i],
+				salesByID[payments[i].SaleID].Payments, payments[i],
 			)
 		}
 
@@ -768,8 +766,7 @@ func (s *saleService) ReprintReceipt(
 }
 
 func (s *saleService) HoldSale(
-	ctx context.Context,
-	holdSaleRequest types.HoldTransactionRequest,
+	ctx context.Context, holdSaleRequest types.HoldTransactionRequest,
 ) error {
 	// Validate payload has items
 	// The frontend sends payload as JSON.stringify(...) so RawMessage is a JSON string.
@@ -895,8 +892,7 @@ func (s *saleService) ReturnItems(ctx context.Context, returnParams types.Return
 	for _, r := range returnParams.ReturnItems {
 		if _, exists := validItems[r.SaleItemID]; !exists {
 			return httperror.BadRequest(
-				"invalid sale item id passed in",
-				fmt.Errorf("bad sale item id: %d", r.SaleItemID),
+				"invalid sale item id passed in", fmt.Errorf("bad sale item id: %d", r.SaleItemID),
 			)
 		}
 		if r.Quantity <= 0 {

@@ -120,8 +120,7 @@ func (r *repo) GetLowStockItems(ctx context.Context) ([]model.LowStockItem, erro
 }
 
 func (r *repo) GetSalesByCategory(
-	ctx context.Context,
-	startDate, endDate time.Time,
+	ctx context.Context, startDate, endDate time.Time,
 ) ([]model.SalesByCategory, error) {
 	query := `
 		SELECT
@@ -146,8 +145,7 @@ func (r *repo) GetSalesByCategory(
 }
 
 func (r *repo) GetExpiringItems(
-	ctx context.Context,
-	startDate, endDate time.Time,
+	ctx context.Context, startDate, endDate time.Time,
 ) ([]model.ExpiringItem, error) {
 	query := `
 		SELECT
@@ -175,8 +173,7 @@ func (r *repo) GetExpiringItems(
 }
 
 func (r *repo) GetExpiringItemsByCategory(
-	ctx context.Context,
-	startDate, endDate time.Time,
+	ctx context.Context, startDate, endDate time.Time,
 ) ([]model.ExpiryByCategory, error) {
 	query := `
 		SELECT
@@ -204,9 +201,7 @@ func (r *repo) GetExpiringItemsByCategory(
 }
 
 func (r *repo) GetTopSellingProducts(
-	ctx context.Context,
-	startDate, endDate time.Time,
-	limit int,
+	ctx context.Context, startDate, endDate time.Time, limit int,
 ) ([]model.TopSellingProduct, error) {
 	query := `
 		SELECT
@@ -234,8 +229,7 @@ func (r *repo) GetTopSellingProducts(
 }
 
 func (r *repo) GetTopSellingProductsAllTime(
-	ctx context.Context,
-	limit int,
+	ctx context.Context, limit int,
 ) ([]model.TopSellingProduct, error) {
 	query := `
 		SELECT
@@ -262,8 +256,7 @@ func (r *repo) GetTopSellingProductsAllTime(
 }
 
 func (r *repo) GetSalesByTime(
-	ctx context.Context,
-	startTime, endTime time.Time,
+	ctx context.Context, startTime, endTime time.Time,
 ) ([]model.Sale, error) {
 	query := `
 		SELECT id, receipt_number, cashier_id, subtotal, discount, total, status, created_at
@@ -282,9 +275,7 @@ func (r *repo) GetSalesByTime(
 }
 
 func (r *repo) GetRecentSales(
-	ctx context.Context,
-	startDate, endDate time.Time,
-	limit int,
+	ctx context.Context, startDate, endDate time.Time, limit int,
 ) ([]model.RecentTransaction, error) {
 	query := `
 		SELECT s.id, s.receipt_number, s.total, COUNT(si.id) as item_count, s.status, s.created_at

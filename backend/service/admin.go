@@ -116,8 +116,7 @@ func (s *adminService) DeletePermission(ctx context.Context, id int) error {
 }
 
 func (s *adminService) GetRolePermissions(
-	ctx context.Context,
-	roleID int,
+	ctx context.Context, roleID int,
 ) ([]types.PermissionInfo, error) {
 	perms, err := s.repo.GetRolePermissions(ctx, roleID)
 	if err != nil {
@@ -147,8 +146,7 @@ func (s *adminService) AssignPermissionToRole(ctx context.Context, roleID, permi
 }
 
 func (s *adminService) RemovePermissionFromRole(
-	ctx context.Context,
-	roleID, permissionID int,
+	ctx context.Context, roleID, permissionID int,
 ) error {
 	err := s.repo.RemovePermissionFromRole(ctx, roleID, permissionID)
 	if err != nil {
@@ -188,9 +186,7 @@ func (s *adminService) UpdateUserRole(ctx context.Context, userID, roleID int) e
 }
 
 func (s *adminService) ResetUserPassword(
-	ctx context.Context,
-	userID int,
-	newPassword string,
+	ctx context.Context, userID int, newPassword string,
 ) error {
 	username, err := s.repo.FetchUsernameByID(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -306,8 +302,7 @@ func (s *adminService) DeleteCategory(ctx context.Context, id int) error {
 		errMsg := err.Error()
 		if strings.Contains(errMsg, "foreign key") || strings.Contains(errMsg, "constraint") {
 			return httperror.BadRequest(
-				"cannot delete category: it is used by existing products",
-				err,
+				"cannot delete category: it is used by existing products", err,
 			)
 		}
 		return httperror.ServerError("failed to delete category", err)

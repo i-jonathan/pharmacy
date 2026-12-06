@@ -142,9 +142,7 @@ func (c *Client) ReadPump() {
 		_, _, err := c.conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(
-				err,
-				websocket.CloseGoingAway,
-				websocket.CloseAbnormalClosure,
+				err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure,
 			) {
 				log.Printf("WebSocket error: %v", err)
 			}

@@ -23,8 +23,7 @@ func NewDashboardService(repo repository.DashboardRepository) DashboardService {
 }
 
 func (s *dashboardService) GetDashboardData(
-	ctx context.Context,
-	startDate, endDate *time.Time,
+	ctx context.Context, startDate, endDate *time.Time,
 ) (*types.DashboardResponse, error) {
 	now := time.Now()
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -82,14 +81,7 @@ func (s *dashboardService) GetDashboardData(
 		for i := days; i >= 0; i-- {
 			date := time.Now().AddDate(0, 0, -i)
 			dayStart := time.Date(
-				date.Year(),
-				date.Month(),
-				date.Day(),
-				0,
-				0,
-				0,
-				0,
-				date.Location(),
+				date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location(),
 			)
 			dayEnd := dayStart.Add(24 * time.Hour)
 
@@ -170,9 +162,7 @@ func (s *dashboardService) GetDashboardData(
 
 	// Get expiring items grouped by category with cost values
 	expiryByCategory, err := s.repo.GetExpiringItemsByCategory(
-		ctx,
-		time.Now(),
-		time.Now().AddDate(0, 0, 90),
+		ctx, time.Now(), time.Now().AddDate(0, 0, 90),
 	)
 	if err != nil {
 		log.Printf("failed to get expiring items by category: %v", err)
@@ -209,12 +199,10 @@ func (s *dashboardService) GetDashboardData(
 			LowStockCount:     lowStockCount,
 			ExpiringCount:     expiringCount,
 			SalesTrend: calculatePercentageChange(
-				float64(yesterdaySales),
-				float64(todaySales),
+				float64(yesterdaySales), float64(todaySales),
 			),
 			TransactionTrend: calculatePercentageChange(
-				float64(yesterdayTransactions),
-				float64(todayTransactions),
+				float64(yesterdayTransactions), float64(todayTransactions),
 			),
 		},
 		SalesTrend:         salesTrend,

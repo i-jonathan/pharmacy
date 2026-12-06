@@ -1229,50 +1229,33 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 		}
 
 		requireHTTPStatus(
-			t,
-			svc.ApprovePurchaseOrder(drafterContext(), 1, 1, 7),
-			http.StatusForbidden,
+			t, svc.ApprovePurchaseOrder(drafterContext(), 1, 1, 7), http.StatusForbidden,
 		)
 		if err := svc.ApprovePurchaseOrder(
-			approverContext(),
-			1,
-			1,
-			9,
+			approverContext(), 1, 1, 9,
 		); err != nil ||
 			repo.approvedBy != 9 {
 			t.Fatalf("approve failed: %v (by %d)", err, repo.approvedBy)
 		}
 		requireHTTPStatus(
-			t,
-			svc.RejectPurchaseOrder(approverContext(), 1, 1, "", 9),
-			http.StatusBadRequest,
+			t, svc.RejectPurchaseOrder(approverContext(), 1, 1, "", 9), http.StatusBadRequest,
 		)
 		if err := svc.RejectPurchaseOrder(
-			approverContext(),
-			1,
-			1,
-			"not needed",
-			9,
+			approverContext(), 1, 1, "not needed", 9,
 		); err != nil ||
 			repo.closed != 1 {
 			t.Fatalf("reject failed: %v", err)
 		}
 		// Stale versions and wrong states are refused.
 		requireHTTPStatus(
-			t,
-			svc.ApprovePurchaseOrder(approverContext(), 1, 5, 9),
-			http.StatusConflict,
+			t, svc.ApprovePurchaseOrder(approverContext(), 1, 5, 9), http.StatusConflict,
 		)
 		repo.order = draft(constant.PurchaseOrderOpen, own)
 		requireHTTPStatus(
-			t,
-			svc.ApprovePurchaseOrder(approverContext(), 1, 1, 9),
-			http.StatusConflict,
+			t, svc.ApprovePurchaseOrder(approverContext(), 1, 1, 9), http.StatusConflict,
 		)
 		requireHTTPStatus(
-			t,
-			svc.SubmitPurchaseOrder(drafterContext(), 1, 1, 7),
-			http.StatusConflict,
+			t, svc.SubmitPurchaseOrder(drafterContext(), 1, 1, 7), http.StatusConflict,
 		)
 	})
 
@@ -1289,9 +1272,7 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 				}
 				if repo.statusSet != constant.PurchaseOrderDraft {
 					t.Fatalf(
-						"%s: expected the order to become a draft, got %q",
-						name,
-						repo.statusSet,
+						"%s: expected the order to become a draft, got %q", name, repo.statusSet,
 					)
 				}
 				if repo.commits != 1 {
@@ -1307,23 +1288,17 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 			repo := &fakePurchaseOrderRepo{order: draft(constant.PurchaseOrderPending, own)}
 			svc := NewInventoryService(repo)
 			requireHTTPStatus(
-				t,
-				svc.WithdrawPurchaseOrder(bareContext(), 1, 1, 8),
-				http.StatusForbidden,
+				t, svc.WithdrawPurchaseOrder(bareContext(), 1, 1, 8), http.StatusForbidden,
 			)
 			requireHTTPStatus(
-				t,
-				svc.WithdrawPurchaseOrder(drafterContext(), 1, 5, 8),
-				http.StatusConflict,
+				t, svc.WithdrawPurchaseOrder(drafterContext(), 1, 5, 8), http.StatusConflict,
 			)
 			for _, status := range []string{
 				constant.PurchaseOrderDraft, constant.PurchaseOrderOpen, constant.PurchaseOrderClosed,
 			} {
 				repo.order = draft(status, own)
 				requireHTTPStatus(
-					t,
-					svc.WithdrawPurchaseOrder(drafterContext(), 1, 1, 8),
-					http.StatusConflict,
+					t, svc.WithdrawPurchaseOrder(drafterContext(), 1, 1, 8), http.StatusConflict,
 				)
 			}
 			if repo.statusSet != "" || repo.commits != 0 {
@@ -1337,8 +1312,7 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 	)
 
 	t.Run(
-		"closing and moving belong to managers, and only for approved orders",
-		func(t *testing.T) {
+		"closing and moving belong to managers, and only for approved orders", func(t *testing.T) {
 			repo := &fakePurchaseOrderRepo{order: draft(constant.PurchaseOrderPartial, own)}
 			svc := NewInventoryService(repo)
 			requireHTTPStatus(
@@ -1347,12 +1321,7 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 				http.StatusForbidden,
 			)
 			_, err := svc.MovePurchaseOrderOutstanding(
-				drafterContext(),
-				1,
-				1,
-				"Fidson",
-				"no stock",
-				7,
+				drafterContext(), 1, 1, "Fidson", "no stock", 7,
 			)
 			requireHTTPStatus(t, err, http.StatusForbidden)
 
@@ -1372,16 +1341,11 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 			for _, ctx := range []context.Context{drafterContext(), approverContext()} {
 				repo.listOwner = intPtr(99)
 				if _, err := svc.ListPurchaseOrders(
-					ctx,
-					view,
-					7,
+					ctx, view, 7,
 				); err != nil ||
 					repo.listOwner != nil {
 					t.Fatalf(
-						"%s: expected every order, got filter %v (%v)",
-						view,
-						repo.listOwner,
-						err,
+						"%s: expected every order, got filter %v (%v)", view, repo.listOwner, err,
 					)
 				}
 			}

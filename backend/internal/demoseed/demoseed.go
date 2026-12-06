@@ -50,8 +50,7 @@ func CheckTarget(dsn string) error {
 	if host != "localhost" {
 		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 			return fmt.Errorf(
-				"refusing to seed %q: demo data only goes into a local database",
-				host,
+				"refusing to seed %q: demo data only goes into a local database", host,
 			)
 		}
 	}

@@ -70,11 +70,7 @@ func TestReceiptNumberAndReprintAgainstTheDatabase(t *testing.T) {
 	).Scan(&action, &receipt)
 	if err != nil || action != "receipt_reprinted" || receipt != first {
 		t.Fatalf(
-			"expected a receipt_reprinted audit row for %q: %q %q %v",
-			first,
-			action,
-			receipt,
-			err,
+			"expected a receipt_reprinted audit row for %q: %q %q %v", first, action, receipt, err,
 		)
 	}
 	// Each reprint is its own entry.
