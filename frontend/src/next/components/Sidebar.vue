@@ -80,10 +80,21 @@
       <PermissionGate permission="admin:access">
         <button
           class="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          @click="$emit('close-mobile'); $emit('open-admin', {})"
+          :title="backupWarning.level ? backupWarning.message : ''"
+          @click="$emit('close-mobile'); $emit('open-admin', backupWarning.level ? { module: 'backups' } : {})"
         >
-          <Shield :stroke-width="1.5" :size="18" class="shrink-0" />
+          <span class="relative shrink-0">
+            <Shield :stroke-width="1.5" :size="18" />
+            <span
+              v-if="backupWarning.level"
+              :class="['absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full ring-2 ring-background', backupWarning.level === 'error' ? 'bg-red-600' : 'bg-amber-500']"
+            />
+          </span>
           <span v-if="!collapsed || mobileOpen">Administration</span>
+          <span
+            v-if="backupWarning.level && (!collapsed || mobileOpen)"
+            :class="['ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold text-white', backupWarning.level === 'error' ? 'bg-red-600' : 'bg-amber-600']"
+          >Backups</span>
         </button>
       </PermissionGate>
 
@@ -140,6 +151,7 @@ import {
 import PermissionGate from "./PermissionGate.vue";
 import { usePermissions } from "../composables/usePermissions.js";
 import { usePendingPurchaseOrders } from "../composables/usePendingPurchaseOrders.js";
+import { useBackupWarning } from "../composables/useBackupWarning.js";
 import { useStockFlags } from "../composables/useStockFlags.js";
 import { useWhatsNew } from "../composables/useWhatsNew.js";
 
@@ -159,6 +171,9 @@ const canUsePurchaseOrders = computed(
 const { counts: pendingCounts, start: watchPending, stop: stopWatchingPending } = usePendingPurchaseOrders();
 onMounted(watchPending);
 onUnmounted(stopWatchingPending);
+const { counts: backupWarning, start: watchBackups, stop: stopWatchingBackups } = useBackupWarning();
+onMounted(watchBackups);
+onUnmounted(stopWatchingBackups);
 const canAdjustStock = computed(() => hasPermission("stock:adjust"));
 const canViewCustomers = computed(() => hasPermission("customer:view"));
 const canRecordHealthChecks = computed(() => hasPermission("healthcheck:record"));

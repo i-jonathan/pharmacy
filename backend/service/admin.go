@@ -68,6 +68,12 @@ func (s *adminService) GetModules(_ context.Context) []types.AdminModuleInfo {
 			Icon:        "tags",
 			Path:        "categories",
 		},
+		{
+			Name:        "Backups",
+			Description: "Daily database backups, the copy, and Back up now",
+			Icon:        "database-backup",
+			Path:        "backups",
+		},
 	}
 }
 

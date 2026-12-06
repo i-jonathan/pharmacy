@@ -756,3 +756,29 @@ func TestHealthCheckMigration(t *testing.T) {
 		t.Fatalf("expected %s again after re-applying, got %s", want, got)
 	}
 }
+
+const backupRunMigration = 54
+
+func TestBackupRunMigration(t *testing.T) {
+	db := testdb.New(t, backupRunMigration)
+
+	db.MustExec(`INSERT INTO backup_run (trigger) VALUES ('scheduled')`)
+	db.MustExec(`UPDATE backup_run SET status = 'ok', finished_at = now(), copy_status = 'copied'`)
+
+	mustFail(t, db, "backup_run_trigger_check", `INSERT INTO backup_run (trigger) VALUES ('cron')`)
+	// A run is finished exactly when it is no longer running.
+	mustFail(t, db, "backup_run_check",
+		`INSERT INTO backup_run (trigger, status) VALUES ('manual', 'ok')`)
+	mustFail(t, db, "backup_run_check",
+		`INSERT INTO backup_run (trigger, finished_at) VALUES ('manual', now())`)
+	mustFail(t, db, "backup_run_copy_status_check",
+		`UPDATE backup_run SET copy_status = 'maybe'`)
+
+	testdb.Rollback(t, db, backupRunMigration)
+	mustFail(t, db, "backup_run", `SELECT 1 FROM backup_run`)
+
+	testdb.Migrate(t, db, backupRunMigration-1, backupRunMigration)
+	if n := count(t, db, `SELECT count(*) FROM backup_run`); n != 0 {
+		t.Fatalf("re-applying should start empty, got %d rows", n)
+	}
+}

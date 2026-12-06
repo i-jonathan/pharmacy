@@ -4,3 +4,5 @@ tailwind.config.js
 **.log
 **.exe
 **/dist
+# Backups made by a locally run server (T-026); they hold real data.
+backups/

@@ -307,6 +307,24 @@ type AdminRepository interface {
 	DeleteCategory(ctx context.Context, id int) error
 }
 
+type BackupRepository interface {
+	// CreateBackupRunTx records a backup attempt as running, made at startedAt (the server's
+	// clock); requestedBy 0 is the schedule.
+	CreateBackupRunTx(
+		ctx context.Context, tx *sqlx.Tx, trigger string, requestedBy int, startedAt time.Time,
+	) (int64, error)
+	FinishBackupRun(ctx context.Context, id int64, result types.BackupResult) error
+	// FailUnfinishedBackupRuns marks runs left running (the server stopped mid-backup) failed.
+	FailUnfinishedBackupRuns(ctx context.Context, reason string) error
+	FetchBackupRuns(ctx context.Context, limit int) ([]types.BackupRun, error)
+	FetchBackupRun(ctx context.Context, id int64) (types.BackupRun, error)
+	FetchLastOKBackupRun(ctx context.Context, now time.Time) (*types.BackupRun, error)
+	FetchLatestFinishedBackupRun(ctx context.Context, now time.Time) (*types.BackupRun, error)
+	FetchBackupTimes(ctx context.Context, now time.Time) (types.BackupTimes, error)
+	// FetchServerVersionNum is Postgres's server_version_num, e.g. 180006.
+	FetchServerVersionNum(ctx context.Context) (int, error)
+}
+
 type PharmacyRepository interface {
 	BeginTx(ctx context.Context) (*sqlx.Tx, error)
 	CommitTx(tx *sqlx.Tx) error
@@ -321,4 +339,5 @@ type PharmacyRepository interface {
 	StockAdjustmentRepository
 	CustomerRepository
 	HealthCheckRepository
+	BackupRepository
 }

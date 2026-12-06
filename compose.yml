@@ -1,6 +1,8 @@
 services:
   data:
-    image: postgres:latest
+    # Pinned: the server image's pg_dump (postgresql18-client) must be at least this version,
+    # or every backup fails. Upgrade both together.
+    image: postgres:18
     restart: unless-stopped
     ports:
       - 5432:5432
@@ -11,7 +13,17 @@ services:
     container_name: pharmacy
     restart: unless-stopped
     env_file: ./backend/.env
+    environment:
+      # The shop's time zone: the daily backup's day and file names follow it (T-026).
+      TZ: Africa/Lagos
     ports:
       - 8000:8000
+    volumes:
+      # Backups (T-026) outlive the container. For the encrypted copy, also mount the copy
+      # drive or folder and set BACKUP_COPY_DIR to where it is mounted; see docs/backups.md.
+      - backups:/backups
     depends_on:
       - data
+
+volumes:
+  backups:
