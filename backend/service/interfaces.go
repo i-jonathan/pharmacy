@@ -166,3 +166,11 @@ type HealthCheckService interface {
 	) (types.HealthCheck, error)
 	ReprintHealthCheck(ctx context.Context, id, userID int) (types.HealthCheck, error)
 }
+
+// BackupService makes and reports the shop's database backups (T-026).
+type BackupService interface {
+	Status(ctx context.Context) (types.BackupStatus, error)
+	Warning(ctx context.Context) (types.BackupWarning, error)
+	// RunNow makes a backup at an admin's request, audited under userID.
+	RunNow(ctx context.Context, userID int) (types.BackupRun, error)
+}
