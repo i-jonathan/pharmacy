@@ -54,10 +54,13 @@ func (r *fakeBackupRepo) FetchBackupRun(_ context.Context, id int64) (types.Back
 }
 
 func (r *fakeBackupRepo) FinishBackupRun(
-	_ context.Context, id int64, res types.BackupResult,
+	ctx context.Context, id int64, res types.BackupResult,
 ) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err // as the database driver would
+	}
 	if r.finishFails > 0 {
 		r.finishFails--
 		return errors.New("ERROR: invalid byte sequence for encoding \"UTF8\"")
@@ -111,10 +114,12 @@ type pgFake struct {
 	versions map[string]string
 	dumpErr  error
 	block    chan struct{} // when set, pg_dump waits on it
-	dumpedBy string
+	// untilCancelled makes pg_dump run until its context ends, as a long dump killed by it would.
+	untilCancelled chan struct{}
+	dumpedBy       string
 }
 
-func (p *pgFake) Run(_ context.Context, cmd backup.Command) error {
+func (p *pgFake) Run(ctx context.Context, cmd backup.Command) error {
 	if slices.Contains(cmd.Args, "--version") {
 		v := p.version
 		if p.versions != nil {
@@ -127,6 +132,11 @@ func (p *pgFake) Run(_ context.Context, cmd backup.Command) error {
 	case "pg_dump":
 		if p.block != nil {
 			<-p.block
+		}
+		if p.untilCancelled != nil {
+			close(p.untilCancelled)
+			<-ctx.Done()
+			return ctx.Err()
 		}
 		if p.dumpErr != nil {
 			return p.dumpErr
@@ -677,3 +687,85 @@ func TestDefaultBackupDirUnderGoRun(t *testing.T) {
 }
 
 func ptrTo(s string) *string { return &s }
+
+func TestStopEndsARunningBackupAndRecordsIt(t *testing.T) {
+	for _, trigger := range []string{types.BackupTriggerManual, types.BackupTriggerScheduled} {
+		t.Run(trigger, func(t *testing.T) {
+			s, repo, pg := newBackupTestService(t, BackupConfig{})
+			pg.untilCancelled = make(chan struct{})
+			scheduled := make(chan error, 1)
+			if trigger == types.BackupTriggerManual {
+				if _, err := s.RunNow(context.Background(), 1); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				go func() { scheduled <- s.RunScheduled(context.Background()) }()
+			}
+			<-pg.untilCancelled // pg_dump is running
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.Stop(ctx); err != nil {
+				t.Fatal("Stop should wait for the backup to record its end:", err)
+			}
+			if s.Running() {
+				t.Fatal("no backup should be running after Stop")
+			}
+			res := repo.result(t, 1)
+			if res.Status != types.BackupStatusFailed || res.Error != interruptedRun {
+				t.Fatalf("expected the run recorded as stopped, got %+v", res)
+			}
+			if trigger == types.BackupTriggerScheduled {
+				if err := <-scheduled; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.RunNow(context.Background(), 1); err == nil {
+				t.Fatal("a stopped service must not start another backup")
+			}
+		})
+	}
+}
+
+func TestStopWithNoBackupRunningReturnsAtOnce(t *testing.T) {
+	s, _, _ := newBackupTestService(t, BackupConfig{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // nothing to wait for, so even an ended context is fine
+	if err := s.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStopGivesUpWhenItsContextEnds(t *testing.T) {
+	s, _, pg := newBackupTestService(t, BackupConfig{})
+	pg.block = make(chan struct{}) // a pg_dump that ignores being killed
+	if _, err := s.RunNow(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := s.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected Stop to give up, got %v", err)
+	}
+	close(pg.block)
+	waitIdle(s)
+}
+
+// At a stop signal the schedule's own context ends first, killing pg_dump, and Stop comes only
+// after the requests have drained: the run is still recorded as stopped, not as a raw kill error.
+func TestScheduledBackupCutByItsContextIsRecordedAsStopped(t *testing.T) {
+	s, repo, pg := newBackupTestService(t, BackupConfig{})
+	pg.untilCancelled = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	scheduled := make(chan error, 1)
+	go func() { scheduled <- s.RunScheduled(ctx) }()
+	<-pg.untilCancelled
+	cancel()
+	if err := <-scheduled; err != nil {
+		t.Fatal(err)
+	}
+	if res := repo.result(t, 1); res.Status != types.BackupStatusFailed ||
+		res.Error != interruptedRun {
+		t.Fatalf("expected the run recorded as stopped, got %+v", res)
+	}
+}
