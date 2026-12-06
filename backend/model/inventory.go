@@ -30,7 +30,7 @@ type Product struct {
 	DefaultPriceID int           `db:"default_price_id"`
 	Category       Category      `db:"category"`
 	DefaultPrice   ProductPrice  `db:"default_price"`
-	PriceOptions   ProductPrices `db:"price_options" json:"price_options"`
+	PriceOptions   ProductPrices `db:"price_options"    json:"price_options"`
 }
 
 type ProductPrices []ProductPrice
@@ -45,10 +45,10 @@ func (pp *ProductPrices) Scan(value any) error {
 
 type ProductPrice struct {
 	baseModel
-	Name             string `db:"name" json:"name"`
+	Name             string `db:"name"              json:"name"`
 	ProductID        int    `db:"product_id"`
 	QuantityPerUnit  int    `db:"quantity_per_unit" json:"quantity_per_unit"`
-	SellingPriceKobo int    `db:"selling_price" json:"selling_price"`
+	SellingPriceKobo int    `db:"selling_price"     json:"selling_price"`
 }
 
 type ReceivingBatch struct {
@@ -63,17 +63,17 @@ type ReceivingBatch struct {
 
 type ProductBatch struct {
 	baseModel
-	ProductID        int        `db:"product_id"`
-	PriceID          int        `db:"price_id"`
-	Quantity         int        `db:"quantity"`
-	CostPriceKobo    int        `db:"cost_price"`
-	ReceivingBatchID int        `db:"receiving_batch_id"`
+	ProductID        int `db:"product_id"`
+	PriceID          int `db:"price_id"`
+	Quantity         int `db:"quantity"`
+	CostPriceKobo    int `db:"cost_price"`
+	ReceivingBatchID int `db:"receiving_batch_id"`
 	// PurchaseOrderItemID is the purchase order line this batch was received against, if any.
-	PurchaseOrderItemID *int    `db:"purchase_order_item_id"`
-	BatchNo          string     `db:"batch_no"`
-	ExpiryDate       *time.Time `db:"expiry_date"`
-	Product          Product
-	ReceivingBatch   ReceivingBatch
+	PurchaseOrderItemID *int       `db:"purchase_order_item_id"`
+	BatchNo             string     `db:"batch_no"`
+	ExpiryDate          *time.Time `db:"expiry_date"`
+	Product             Product
+	ReceivingBatch      ReceivingBatch
 }
 
 type StockMovement struct {
@@ -85,18 +85,18 @@ type StockMovement struct {
 }
 
 type InventoryItem struct {
-	ID             int        `db:"id" json:"id"`
-	CategoryID     int        `db:"category_id" json:"category_id"`
-	DefaultPriceID int        `db:"default_price_id" json:"default_price_id"`
-	DefaultPrice   int        `db:"default_price" json:"default_price"`
-	CostPrice      int        `db:"cost_price" json:"cost_price"`
-	ReorderLevel   int        `db:"reorder_level" json:"reorder_level"`
-	Stock          int        `db:"stock" json:"stock"`
-	Category       string     `db:"category" json:"category"`
-	Manufacturer   string     `db:"manufacturer" json:"manufacturer"`
-	Name           string     `db:"name" json:"name"`
-	EarliestExpiry *time.Time `db:"earliest_expiry" json:"earliest_expiry,omitempty"`
-	PriceOptions   ProductPrices `db:"price_options" json:"price_options"`
+	ID             int           `db:"id"               json:"id"`
+	CategoryID     int           `db:"category_id"      json:"category_id"`
+	DefaultPriceID int           `db:"default_price_id" json:"default_price_id"`
+	DefaultPrice   int           `db:"default_price"    json:"default_price"`
+	CostPrice      int           `db:"cost_price"       json:"cost_price"`
+	ReorderLevel   int           `db:"reorder_level"    json:"reorder_level"`
+	Stock          int           `db:"stock"            json:"stock"`
+	Category       string        `db:"category"         json:"category"`
+	Manufacturer   string        `db:"manufacturer"     json:"manufacturer"`
+	Name           string        `db:"name"             json:"name"`
+	EarliestExpiry *time.Time    `db:"earliest_expiry"  json:"earliest_expiry,omitempty"`
+	PriceOptions   ProductPrices `db:"price_options"    json:"price_options"`
 }
 
 type Inventory struct {

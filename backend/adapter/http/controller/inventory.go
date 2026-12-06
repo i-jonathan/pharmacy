@@ -234,7 +234,9 @@ func (c *inventoryController) ClosePurchaseOrder(w http.ResponseWriter, r *http.
 		return
 	}
 	userID, _ := r.Context().Value(constant.UserIDKey).(int)
-	if err := c.service.ClosePurchaseOrder(r.Context(), id, req.Version, req.Reason, userID); err != nil {
+	if err := c.service.ClosePurchaseOrder(
+		r.Context(), id, req.Version, req.Reason, userID,
+	); err != nil {
 		respondServiceError(w, err, "could not close purchase order")
 		return
 	}
@@ -425,7 +427,18 @@ func (c *inventoryController) DownloadInventoryReport(w http.ResponseWriter, r *
 	writer := csv.NewWriter(w)
 	defer writer.Flush()
 
-	writer.Write([]string{"ID", "Category", "Name", "Price", "Qty.", "Expiry Date", "Store Qty.", "Disp. Qty"})
+	writer.Write(
+		[]string{
+			"ID",
+			"Category",
+			"Name",
+			"Price",
+			"Qty.",
+			"Expiry Date",
+			"Store Qty.",
+			"Disp. Qty",
+		},
+	)
 	for _, item := range inventory.Items {
 		expiry := ""
 		if item.EarliestExpiry != nil {
@@ -512,7 +525,9 @@ func (c *inventoryController) UpdateProduct(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	helper.JSONResponse(w, http.StatusOK, map[string]string{"message": "Product updated successfully"})
+	helper.JSONResponse(
+		w, http.StatusOK, map[string]string{"message": "Product updated successfully"},
+	)
 }
 
 func (c *inventoryController) GetProductDetails(w http.ResponseWriter, r *http.Request) {

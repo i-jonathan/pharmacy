@@ -22,7 +22,7 @@ cd frontend && npm run dev                     # Vite dev server, proxies /api t
 - Go formatting: `make check-go-format` / `make format-go`; line wrapping at 100 cols via `make check-go-lines` / `make format-go-lines` (needs `golines`; config in `.golangci.yml`).
 - Database integration tests (`backend/db` and every `*_integration_test.go` in `backend/service`: purchase orders, stock adjustments, admin users, receipts, customers, sale customers, health checks) are skipped unless `PHARMACY_TEST_DSN` points at a Postgres where the user can create databases, e.g. `PHARMACY_TEST_DSN="postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" go test ./...`. Each test creates and drops its own database via `internal/testdb`, running the real migrations. Other tests use mocks.
 - Tests: unit tests live in `backend/service`. Run all: `cd backend && go test ./service/ -v`; single: `go test ./service/ -run TestName -v`. Tests use hand-written mocks that embed `repository.PharmacyRepository` and override specific methods.
-- No JS lint/test tooling and no CI.
+- CI: `.github/workflows/ci.yml` runs on every pull request and push to `main`. A frontend job checks the committed `tailwind.css` matches `make tailwind` and builds Vite; a Go job runs `make check-go-format`, `make check-go-lines` (golines v0.15.0, pinned to match local), `go vet` and `go test -race` with a `postgres:18` service; a Docker build runs only on pushes to `main` (to save Actions minutes). CI writes its own `config/.env` (throwaway `SESSION_SECRET`/`CSRF_KEY`, which the session and CSRF tests need) and builds `dist/` first, since both are embedded and untracked. `make check` runs the same Go checks locally. No JS lint/test tooling.
 
 ## Architecture
 
@@ -59,7 +59,7 @@ Vite builds to `backend/template/static/dist/` (base `/static/dist/`); Go embeds
 - "What's new" is a sidebar slideshow of the newest release, with pictures that are real screens taken on demo data. To announce a release, add an entry on top of `frontend/src/next/lib/whatsNew.js` and take new pictures (`docs/whats-new/capture.mjs` lists its slides per release); how, including the demo database and the `PHARMACY_PORT` override for running a second server, is in `docs/whats-new/README.md`.
 - Design tokens/guidelines for the UI are in `design-system/primocrest-pharmacy/MASTER.md`.
 - `README.md` and `AGENTS.md` are partly stale (migration counts, Vue entry points); trust the code and `vite.config.js`.
-- The SPA's utility classes come from the tracked `backend/template/static/css/tailwind.css`, built by `make tailwind` from the Vue sources. A new Tailwind class in a `.vue` file shows no styling until `make tailwind` (or `make assets`) is run and the result committed; `npm run build` alone is not enough.
+- The SPA's utility classes come from the tracked `backend/template/static/css/tailwind.css`, built by `make tailwind` from the UI sources only (`input.css` uses `source(none)` and lists the templates, `static/js` and `frontend/src`; otherwise Tailwind scans the whole repo and any class-like word in docs or Go adds CSS). A new Tailwind class in a `.vue` file shows no styling until `make tailwind` (or `make assets`) is run and the result committed; `npm run build` alone is not enough. CI fails when the committed file is out of date.
 - `backend/template/static/dist/` is not tracked in git, and the `Dockerfile` only copies `backend/`, so run `make assets` before `docker compose build server`.
 
 ## Task board

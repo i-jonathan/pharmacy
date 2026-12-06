@@ -49,7 +49,9 @@ func CheckTarget(dsn string) error {
 	host := u.Hostname()
 	if host != "localhost" {
 		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-			return fmt.Errorf("refusing to seed %q: demo data only goes into a local database", host)
+			return fmt.Errorf(
+				"refusing to seed %q: demo data only goes into a local database", host,
+			)
 		}
 	}
 	return nil
@@ -246,8 +248,11 @@ func Run(db *sqlx.DB) (Summary, error) {
 			ID: res.ID, Barcode: barcode, CostPrice: c.cost, SellingPrice: c.price,
 			Quantity: c.qty, Expiry: time.Now().AddDate(0, c.months, 0),
 		})
-		if err := db.Get(&products[i].priceID,
-			`SELECT id FROM product_price WHERE product_id = $1 ORDER BY id LIMIT 1`, res.ID); err != nil {
+		if err := db.Get(
+			&products[i].priceID,
+			`SELECT id FROM product_price WHERE product_id = $1 ORDER BY id LIMIT 1`,
+			res.ID,
+		); err != nil {
 			return Summary{}, err
 		}
 	}

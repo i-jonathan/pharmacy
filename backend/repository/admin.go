@@ -41,7 +41,9 @@ func (r *repo) RemovePermissionFromRole(ctx context.Context, roleID, permissionI
 	return err
 }
 
-func (r *repo) GetAllRolesWithPermissions(ctx context.Context) ([]types.RoleWithPermissions, error) {
+func (r *repo) GetAllRolesWithPermissions(
+	ctx context.Context,
+) ([]types.RoleWithPermissions, error) {
 	type row struct {
 		ID          int             `db:"id"`
 		Name        string          `db:"name"`

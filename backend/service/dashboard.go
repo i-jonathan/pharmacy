@@ -22,7 +22,9 @@ func NewDashboardService(repo repository.DashboardRepository) DashboardService {
 	}
 }
 
-func (s *dashboardService) GetDashboardData(ctx context.Context, startDate, endDate *time.Time) (*types.DashboardResponse, error) {
+func (s *dashboardService) GetDashboardData(
+	ctx context.Context, startDate, endDate *time.Time,
+) (*types.DashboardResponse, error) {
 	now := time.Now()
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 
@@ -78,7 +80,9 @@ func (s *dashboardService) GetDashboardData(ctx context.Context, startDate, endD
 
 		for i := days; i >= 0; i-- {
 			date := time.Now().AddDate(0, 0, -i)
-			dayStart := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
+			dayStart := time.Date(
+				date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location(),
+			)
 			dayEnd := dayStart.Add(24 * time.Hour)
 
 			sales, err := s.repo.GetTotalSales(ctx, dayStart, dayEnd)
@@ -157,7 +161,9 @@ func (s *dashboardService) GetDashboardData(ctx context.Context, startDate, endD
 	}
 
 	// Get expiring items grouped by category with cost values
-	expiryByCategory, err := s.repo.GetExpiringItemsByCategory(ctx, time.Now(), time.Now().AddDate(0, 0, 90))
+	expiryByCategory, err := s.repo.GetExpiringItemsByCategory(
+		ctx, time.Now(), time.Now().AddDate(0, 0, 90),
+	)
 	if err != nil {
 		log.Printf("failed to get expiring items by category: %v", err)
 		return nil, httperror.ServerError("failed to get expiring items by category", err)
@@ -192,8 +198,12 @@ func (s *dashboardService) GetDashboardData(ctx context.Context, startDate, endD
 			TotalInventory:    totalInventory,
 			LowStockCount:     lowStockCount,
 			ExpiringCount:     expiringCount,
-			SalesTrend:        calculatePercentageChange(float64(yesterdaySales), float64(todaySales)),
-			TransactionTrend:  calculatePercentageChange(float64(yesterdayTransactions), float64(todayTransactions)),
+			SalesTrend: calculatePercentageChange(
+				float64(yesterdaySales), float64(todaySales),
+			),
+			TransactionTrend: calculatePercentageChange(
+				float64(yesterdayTransactions), float64(todayTransactions),
+			),
 		},
 		SalesTrend:         salesTrend,
 		CategorySales:      categorySalesData,
@@ -205,7 +215,9 @@ func (s *dashboardService) GetDashboardData(ctx context.Context, startDate, endD
 	}, nil
 }
 
-func convertRecentTransactions(transactions []model.RecentTransaction) []types.RecentTransactionData {
+func convertRecentTransactions(
+	transactions []model.RecentTransaction,
+) []types.RecentTransactionData {
 	var result []types.RecentTransactionData
 	for _, t := range transactions {
 		result = append(result, types.RecentTransactionData{

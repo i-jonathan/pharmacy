@@ -1,6 +1,9 @@
-@import "tailwindcss";
-@source "../../**/*.html";
-@source "../../frontend/src/**/*.vue";
+/* Scan only the UI sources. Without source(none) Tailwind scans the whole repo (docs, Go, CI
+   files), so any word that looks like a class adds CSS and CI's freshness check would fail. */
+@import "tailwindcss" source(none);
+@source "../../*.html";
+@source "../js/*.js";
+@source "../../../../frontend/src/**/*.{vue,js,ts}";
 
 /* Make dark: variants respond to the .dark class, not OS preference */
 @variant dark (&:where(.dark, .dark *));

@@ -20,15 +20,15 @@ type User struct {
 	baseModel
 	UserName    string      `json:"username"`
 	Password    string      `json:"password"`
-	RoleID      int         `json:"role_id" db:"role_id"`
-	RoleName    string      `json:"role_name" db:"role_name"`
-	Permissions Permissions `json:"permissions" db:"permissions" `
+	RoleID      int         `json:"role_id"     db:"role_id"`
+	RoleName    string      `json:"role_name"   db:"role_name"`
+	Permissions Permissions `json:"permissions" db:"permissions"`
 }
 
 type Permission struct {
 	baseModel
 	Resource string `json:"resource" db:"resource"`
-	Action   string `json:"action" db:"action"`
+	Action   string `json:"action"   db:"action"`
 }
 
 type Permissions []Permission
@@ -65,7 +65,15 @@ func (u *User) HashPassword() error {
 	b64Salt := base64.RawStdEncoding.EncodeToString(salt)
 	b64Hash := base64.RawStdEncoding.EncodeToString(hash)
 
-	u.Password = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, p.memory, p.time, p.threads, b64Salt, b64Hash)
+	u.Password = fmt.Sprintf(
+		"$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+		argon2.Version,
+		p.memory,
+		p.time,
+		p.threads,
+		b64Salt,
+		b64Hash,
+	)
 	return nil
 }
 
@@ -87,7 +95,9 @@ func (u *User) VerifyPassword(hash string) (bool, error) {
 	}
 
 	passConfig := &passwordConfig{}
-	_, err = fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &passConfig.memory, &passConfig.time, &passConfig.threads)
+	_, err = fmt.Sscanf(
+		parts[3], "m=%d,t=%d,p=%d", &passConfig.memory, &passConfig.time, &passConfig.threads,
+	)
 	if err != nil {
 		return false, err
 	}
@@ -104,7 +114,14 @@ func (u *User) VerifyPassword(hash string) (bool, error) {
 
 	passConfig.keyLength = uint32(len(decodedHash))
 
-	comparisonHash := argon2.IDKey([]byte(u.Password), salt, passConfig.time, passConfig.memory, passConfig.threads, passConfig.keyLength)
+	comparisonHash := argon2.IDKey(
+		[]byte(u.Password),
+		salt,
+		passConfig.time,
+		passConfig.memory,
+		passConfig.threads,
+		passConfig.keyLength,
+	)
 
 	return subtle.ConstantTimeCompare(decodedHash, comparisonHash) == 1, nil
 }

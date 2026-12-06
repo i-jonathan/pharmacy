@@ -32,7 +32,9 @@ func (r *duplicateSaleRepo) RollbackTx(*sqlx.Tx) {
 	r.rollbackCalls++
 }
 
-func (r *duplicateSaleRepo) CreateSaleTx(_ context.Context, _ *sqlx.Tx, sale model.Sale) (int, error) {
+func (r *duplicateSaleRepo) CreateSaleTx(
+	_ context.Context, _ *sqlx.Tx, sale model.Sale,
+) (int, error) {
 	r.createSaleCalls++
 	if sale.IdempotencyKey == nil || *sale.IdempotencyKey != "sale-key-1" {
 		r.t.Fatalf("expected normalized sale idempotency key, got %#v", sale.IdempotencyKey)
@@ -49,19 +51,25 @@ func (r *duplicateSaleRepo) FetchSaleByKeyTx(
 	return types.SavedSale{ReceiptNumber: "2490-7777"}, nil
 }
 
-func (r *duplicateSaleRepo) BulkCreateSaleItemsTx(context.Context, *sqlx.Tx, []model.SaleItem) error {
+func (r *duplicateSaleRepo) BulkCreateSaleItemsTx(
+	context.Context, *sqlx.Tx, []model.SaleItem,
+) error {
 	r.createSaleItemCalls++
 	r.t.Fatal("duplicate sale should not create sale items")
 	return nil
 }
 
-func (r *duplicateSaleRepo) BulkCreateSalePaymentsTX(context.Context, *sqlx.Tx, []model.SalePayment) error {
+func (r *duplicateSaleRepo) BulkCreateSalePaymentsTX(
+	context.Context, *sqlx.Tx, []model.SalePayment,
+) error {
 	r.paymentCalls++
 	r.t.Fatal("duplicate sale should not create payments")
 	return nil
 }
 
-func (r *duplicateSaleRepo) BulkCreateStockMovementTx(context.Context, *sqlx.Tx, []model.StockMovement) error {
+func (r *duplicateSaleRepo) BulkCreateStockMovementTx(
+	context.Context, *sqlx.Tx, []model.StockMovement,
+) error {
 	r.stockMovementCalls++
 	r.t.Fatal("duplicate sale should not create stock movements")
 	return nil
@@ -122,11 +130,15 @@ func (r *duplicateReceiveRepo) RollbackTx(*sqlx.Tx) {
 	r.rollbackCalls++
 }
 
-func (r *duplicateReceiveRepo) FindOrCreateSupplierTx(_ context.Context, _ *sqlx.Tx, name string) (types.Supplier, error) {
+func (r *duplicateReceiveRepo) FindOrCreateSupplierTx(
+	_ context.Context, _ *sqlx.Tx, name string,
+) (types.Supplier, error) {
 	return types.Supplier{ID: 1, Name: name}, nil
 }
 
-func (r *duplicateReceiveRepo) CreateReceivingBatchTx(_ context.Context, _ *sqlx.Tx, batch model.ReceivingBatch) (int, error) {
+func (r *duplicateReceiveRepo) CreateReceivingBatchTx(
+	_ context.Context, _ *sqlx.Tx, batch model.ReceivingBatch,
+) (int, error) {
 	r.createBatchCalls++
 	if batch.IdempotencyKey == nil || *batch.IdempotencyKey != "receive-key-1" {
 		r.t.Fatalf("expected normalized receiving idempotency key, got %#v", batch.IdempotencyKey)
@@ -134,19 +146,25 @@ func (r *duplicateReceiveRepo) CreateReceivingBatchTx(_ context.Context, _ *sqlx
 	return 0, nil
 }
 
-func (r *duplicateReceiveRepo) BulkCreateProductBatchTx(context.Context, *sqlx.Tx, []model.ProductBatch) ([]types.BatchInsertReturn, error) {
+func (r *duplicateReceiveRepo) BulkCreateProductBatchTx(
+	context.Context, *sqlx.Tx, []model.ProductBatch,
+) ([]types.BatchInsertReturn, error) {
 	r.createProductBatchCalls++
 	r.t.Fatal("duplicate receive should not create product batches")
 	return nil, nil
 }
 
-func (r *duplicateReceiveRepo) BulkCreateStockMovementTx(context.Context, *sqlx.Tx, []model.StockMovement) error {
+func (r *duplicateReceiveRepo) BulkCreateStockMovementTx(
+	context.Context, *sqlx.Tx, []model.StockMovement,
+) error {
 	r.stockMovementCalls++
 	r.t.Fatal("duplicate receive should not create stock movements")
 	return nil
 }
 
-func (r *duplicateReceiveRepo) BulkUpdateProductPricesTx(context.Context, *sqlx.Tx, []map[string]any) error {
+func (r *duplicateReceiveRepo) BulkUpdateProductPricesTx(
+	context.Context, *sqlx.Tx, []map[string]any,
+) error {
 	r.priceUpdateCalls++
 	r.t.Fatal("duplicate receive should not update product prices")
 	return nil

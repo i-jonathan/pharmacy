@@ -11,7 +11,9 @@ import (
 	"github.com/lib/pq"
 )
 
-func (r *repo) CreateProductTx(ctx context.Context, tx *sqlx.Tx, product model.Product) (int, error) {
+func (r *repo) CreateProductTx(
+	ctx context.Context, tx *sqlx.Tx, product model.Product,
+) (int, error) {
 	var id int
 
 	err := tx.QueryRowContext(
@@ -25,7 +27,9 @@ func (r *repo) CreateProductTx(ctx context.Context, tx *sqlx.Tx, product model.P
 	return id, nil
 }
 
-func (r *repo) CreateProductPriceTx(ctx context.Context, tx *sqlx.Tx, productPrice model.ProductPrice) (int, error) {
+func (r *repo) CreateProductPriceTx(
+	ctx context.Context, tx *sqlx.Tx, productPrice model.ProductPrice,
+) (int, error) {
 	var id int
 	err := tx.QueryRowContext(
 		ctx, createProductPriceQuery, productPrice.ProductID,
@@ -37,7 +41,9 @@ func (r *repo) CreateProductPriceTx(ctx context.Context, tx *sqlx.Tx, productPri
 	return id, nil
 }
 
-func (r *repo) UpdateProductDefaultPriceTx(ctx context.Context, tx *sqlx.Tx, price_id int, product_id int) error {
+func (r *repo) UpdateProductDefaultPriceTx(
+	ctx context.Context, tx *sqlx.Tx, price_id int, product_id int,
+) error {
 	_, err := tx.ExecContext(ctx, updateProductDefaultPrice, price_id, product_id)
 	return err
 }
@@ -51,7 +57,9 @@ func (r *repo) FetchProductCategories(ctx context.Context) ([]model.Category, er
 	return categories, nil
 }
 
-func (r *repo) SearchProductByName(ctx context.Context, searchTerm string) ([]model.Product, error) {
+func (r *repo) SearchProductByName(
+	ctx context.Context, searchTerm string,
+) ([]model.Product, error) {
 	var products []model.Product
 
 	err := r.Data.SelectContext(ctx, &products, searchProductsQuery, searchTerm)
@@ -70,7 +78,9 @@ func (r *repo) SearchSuppliersName(ctx context.Context, query string) ([]string,
 	return suppliers, nil
 }
 
-func (r *repo) CreateReceivingBatchTx(ctx context.Context, tx *sqlx.Tx, receivingBatch model.ReceivingBatch) (int, error) {
+func (r *repo) CreateReceivingBatchTx(
+	ctx context.Context, tx *sqlx.Tx, receivingBatch model.ReceivingBatch,
+) (int, error) {
 	var receivingBatchID int
 
 	err := tx.QueryRowContext(
@@ -87,7 +97,9 @@ func (r *repo) CreateReceivingBatchTx(ctx context.Context, tx *sqlx.Tx, receivin
 	return receivingBatchID, nil
 }
 
-func (r *repo) CreateStockMovementTx(ctx context.Context, tx *sqlx.Tx, stockMovement model.StockMovement) error {
+func (r *repo) CreateStockMovementTx(
+	ctx context.Context, tx *sqlx.Tx, stockMovement model.StockMovement,
+) error {
 	_, err := tx.ExecContext(
 		ctx, createStockMovementQuery, stockMovement.ProductID,
 		stockMovement.ReferenceID, stockMovement.MovementType, stockMovement.Quantity,
@@ -98,7 +110,9 @@ func (r *repo) CreateStockMovementTx(ctx context.Context, tx *sqlx.Tx, stockMove
 	return nil
 }
 
-func (r *repo) BulkCreateProductBatchTx(_ context.Context, tx *sqlx.Tx, productBatches []model.ProductBatch) ([]types.BatchInsertReturn, error) {
+func (r *repo) BulkCreateProductBatchTx(
+	_ context.Context, tx *sqlx.Tx, productBatches []model.ProductBatch,
+) ([]types.BatchInsertReturn, error) {
 	rows, err := tx.NamedQuery(createProductBatchQuery, productBatches)
 	if err != nil {
 		return nil, err
@@ -117,7 +131,9 @@ func (r *repo) BulkCreateProductBatchTx(_ context.Context, tx *sqlx.Tx, productB
 	return batchReturn, nil
 }
 
-func (r *repo) BulkCreateStockMovementTx(ctx context.Context, tx *sqlx.Tx, stockMovements []model.StockMovement) error {
+func (r *repo) BulkCreateStockMovementTx(
+	ctx context.Context, tx *sqlx.Tx, stockMovements []model.StockMovement,
+) error {
 	_, err := tx.NamedExecContext(ctx, createMovementFromBatchQuery, stockMovements)
 	if err != nil {
 		return err
@@ -143,7 +159,9 @@ func (r *repo) FetchPriceByID(ctx context.Context, priceID int) (model.ProductPr
 	return price, nil
 }
 
-func (r *repo) BulkUpdateProductPricesTx(ctx context.Context, tx *sqlx.Tx, updateValues []map[string]any) error {
+func (r *repo) BulkUpdateProductPricesTx(
+	ctx context.Context, tx *sqlx.Tx, updateValues []map[string]any,
+) error {
 	for _, v := range updateValues {
 		_, err := tx.NamedExecContext(ctx, updateProductPricesQuery, v)
 		if err != nil {
@@ -153,7 +171,9 @@ func (r *repo) BulkUpdateProductPricesTx(ctx context.Context, tx *sqlx.Tx, updat
 	return nil
 }
 
-func (r *repo) BulkFetchProductByIDsTx(ctx context.Context, tx *sqlx.Tx, productIDs []int) ([]model.Product, error) {
+func (r *repo) BulkFetchProductByIDsTx(
+	ctx context.Context, tx *sqlx.Tx, productIDs []int,
+) ([]model.Product, error) {
 	var products []model.Product
 
 	err := tx.SelectContext(ctx, &products, bulkFetchProductByIDQuery, pq.Array(productIDs))
@@ -180,16 +200,30 @@ func (r *repo) UpdateProductTx(ctx context.Context, tx *sqlx.Tx, product model.P
 	return err
 }
 
-func (r *repo) UpdateProductPriceTx(ctx context.Context, tx *sqlx.Tx, price model.ProductPrice) error {
+func (r *repo) UpdateProductPriceTx(
+	ctx context.Context, tx *sqlx.Tx, price model.ProductPrice,
+) error {
 	_, err := tx.ExecContext(
-		ctx, updateProductPriceQuery, price.QuantityPerUnit, price.SellingPriceKobo, price.Name, price.ID,
+		ctx,
+		updateProductPriceQuery,
+		price.QuantityPerUnit,
+		price.SellingPriceKobo,
+		price.Name,
+		price.ID,
 	)
 	return err
 }
 
-func (r *repo) UpdateProductPriceByIDTx(ctx context.Context, tx *sqlx.Tx, priceID int, price model.ProductPrice) error {
+func (r *repo) UpdateProductPriceByIDTx(
+	ctx context.Context, tx *sqlx.Tx, priceID int, price model.ProductPrice,
+) error {
 	_, err := tx.ExecContext(
-		ctx, updateProductPriceQuery, price.QuantityPerUnit, price.SellingPriceKobo, price.Name, priceID,
+		ctx,
+		updateProductPriceQuery,
+		price.QuantityPerUnit,
+		price.SellingPriceKobo,
+		price.Name,
+		priceID,
 	)
 	return err
 }
@@ -199,8 +233,12 @@ func (r *repo) DeleteProductPriceTx(ctx context.Context, tx *sqlx.Tx, priceID in
 	return err
 }
 
-func (r *repo) UpdateProductCurrentExpiryAfterReceiving(ctx context.Context, productID int, expiryDate time.Time) error {
-	_, err := r.Data.ExecContext(ctx, updateProductCurrentExpiryAfterReceiving, productID, expiryDate)
+func (r *repo) UpdateProductCurrentExpiryAfterReceiving(
+	ctx context.Context, productID int, expiryDate time.Time,
+) error {
+	_, err := r.Data.ExecContext(
+		ctx, updateProductCurrentExpiryAfterReceiving, productID, expiryDate,
+	)
 	return err
 }
 
@@ -213,7 +251,9 @@ func (r *repo) FetchProductByIDWithPrices(ctx context.Context, id int) (model.Pr
 	return product, nil
 }
 
-func (r *repo) FetchReceivingBatches(ctx context.Context, startDate, endDate *time.Time) ([]types.ReceivedBatch, error) {
+func (r *repo) FetchReceivingBatches(
+	ctx context.Context, startDate, endDate *time.Time,
+) ([]types.ReceivedBatch, error) {
 	var batches []types.ReceivedBatch
 	err := r.Data.SelectContext(ctx, &batches, fetchReceivingBatchesQuery, startDate, endDate)
 	if err != nil {
@@ -222,7 +262,9 @@ func (r *repo) FetchReceivingBatches(ctx context.Context, startDate, endDate *ti
 	return batches, nil
 }
 
-func (r *repo) FetchBatchItemsByReceivingBatchID(ctx context.Context, batchID int) ([]types.ReceivedBatchItem, error) {
+func (r *repo) FetchBatchItemsByReceivingBatchID(
+	ctx context.Context, batchID int,
+) ([]types.ReceivedBatchItem, error) {
 	var items []types.ReceivedBatchItem
 	err := r.Data.SelectContext(ctx, &items, fetchBatchItemsByReceivingBatchIDQuery, batchID)
 	if err != nil {

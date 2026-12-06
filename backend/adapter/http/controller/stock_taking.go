@@ -20,7 +20,9 @@ type stockTakingController struct {
 	wsHub   *websocket.Hub
 }
 
-func NewStockTakingController(service service.StockTakingService, wsHub *websocket.Hub) *stockTakingController {
+func NewStockTakingController(
+	service service.StockTakingService, wsHub *websocket.Hub,
+) *stockTakingController {
 	return &stockTakingController{
 		service: service,
 		wsHub:   wsHub,

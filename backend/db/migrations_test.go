@@ -83,7 +83,10 @@ func TestPurchaseOrderMigrationBackfillsSuppliers(t *testing.T) {
 		t.Fatalf("no receipt may be lost, got %d", n)
 	}
 	var original string
-	if err := db.Get(&original, `SELECT supplier_name FROM receiving_batch WHERE supplier_name LIKE '  %'`); err != nil || original != "  FIDSON" {
+	if err := db.Get(
+		&original, `SELECT supplier_name FROM receiving_batch WHERE supplier_name LIKE '  %'`,
+	); err != nil ||
+		original != "  FIDSON" {
 		t.Fatalf("the name written on a receipt must not be rewritten: %q %v", original, err)
 	}
 }
@@ -96,7 +99,12 @@ func TestPurchaseOrderMigrationConstraints(t *testing.T) {
 	mustFail(t, db, "supplier_name_unique_idx", `INSERT INTO supplier (name) VALUES ('  EMZOR ')`)
 	mustFail(t, db, "", `INSERT INTO supplier (name) VALUES ('   ')`)
 
-	mustFail(t, db, "purchase_order_status_check", `INSERT INTO purchase_order (status) VALUES ('bogus')`)
+	mustFail(
+		t,
+		db,
+		"purchase_order_status_check",
+		`INSERT INTO purchase_order (status) VALUES ('bogus')`,
+	)
 	for _, status := range []string{"open", "partial", "received", "closed"} {
 		db.MustExec(`INSERT INTO purchase_order (status) VALUES ($1)`, status)
 	}
@@ -106,27 +114,55 @@ func TestPurchaseOrderMigrationConstraints(t *testing.T) {
 
 	var orderID int
 	db.Get(&orderID, `SELECT id FROM purchase_order LIMIT 1`)
-	mustFail(t, db, "", `INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity) VALUES ($1, 'x', 0)`, orderID)
-	mustFail(t, db, "", `INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity) VALUES ($1, 'x', 5, -1)`, orderID)
+	mustFail(
+		t,
+		db,
+		"",
+		`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity) VALUES ($1, 'x', 0)`,
+		orderID,
+	)
+	mustFail(
+		t,
+		db,
+		"",
+		`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity) VALUES ($1, 'x', 5, -1)`,
+		orderID,
+	)
 	// Migration 48 lets a line receive more than it ordered; TestOverReceiptMigration covers it.
-	db.MustExec(`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity) VALUES ($1, 'x', 5, 6)`, orderID)
-	db.MustExec(`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity) VALUES ($1, 'x', 5, 5)`, orderID)
+	db.MustExec(
+		`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity) VALUES ($1, 'x', 5, 6)`,
+		orderID,
+	)
+	db.MustExec(
+		`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity) VALUES ($1, 'x', 5, 5)`,
+		orderID,
+	)
 
 	// An order's leftovers can be taken over by only one other order.
 	db.MustExec(`INSERT INTO purchase_order (source_purchase_order_id) VALUES ($1)`, orderID)
-	mustFail(t, db, "purchase_order_source_unique_idx", `INSERT INTO purchase_order (source_purchase_order_id) VALUES ($1)`, orderID)
+	mustFail(
+		t,
+		db,
+		"purchase_order_source_unique_idx",
+		`INSERT INTO purchase_order (source_purchase_order_id) VALUES ($1)`,
+		orderID,
+	)
 }
 
 func TestAuditLogIsAppendOnly(t *testing.T) {
 	db := testdb.New(t, 0)
-	db.MustExec(`INSERT INTO audit_log (entity_type, entity_id, action) VALUES ('purchase_order', 1, 'created')`)
+	db.MustExec(
+		`INSERT INTO audit_log (entity_type, entity_id, action) VALUES ('purchase_order', 1, 'created')`,
+	)
 
 	mustFail(t, db, "append-only", `UPDATE audit_log SET action = 'edited'`)
 	mustFail(t, db, "append-only", `DELETE FROM audit_log`)
 	if n := count(t, db, `SELECT count(*) FROM audit_log`); n != 1 {
 		t.Fatalf("the entry must survive, got %d rows", n)
 	}
-	if action := count(t, db, `SELECT count(*) FROM audit_log WHERE action = 'created'`); action != 1 {
+	if action := count(
+		t, db, `SELECT count(*) FROM audit_log WHERE action = 'created'`,
+	); action != 1 {
 		t.Fatal("the entry must be unchanged")
 	}
 }
@@ -139,7 +175,9 @@ func TestPurchaseOrderMigrationRollsBackCleanly(t *testing.T) {
 	testdb.Rollback(t, db, purchaseOrderMigration)
 
 	for _, table := range []string{"supplier", "purchase_order", "purchase_order_item"} {
-		if n := count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = $1`, table); n != 0 {
+		if n := count(
+			t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = $1`, table,
+		); n != 0 {
 			t.Fatalf("table %s should be gone after rollback", table)
 		}
 	}
@@ -162,50 +200,87 @@ func TestPurchaseOrderMigrationRollsBackCleanly(t *testing.T) {
 
 func TestAuditLogMigrationRollsBackCleanly(t *testing.T) {
 	db := testdb.New(t, 0)
-	db.MustExec(`INSERT INTO audit_log (entity_type, entity_id, action) VALUES ('purchase_order', 1, 'created')`)
+	db.MustExec(
+		`INSERT INTO audit_log (entity_type, entity_id, action) VALUES ('purchase_order', 1, 'created')`,
+	)
 
 	testdb.Rollback(t, db, auditLogMigration)
-	if n := count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'audit_log'`); n != 0 {
+	if n := count(
+		t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'audit_log'`,
+	); n != 0 {
 		t.Fatal("audit_log should be gone after rollback")
 	}
-	if n := count(t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'audit_log_append_only'`); n != 0 {
+	if n := count(
+		t, db, `SELECT count(*) FROM pg_proc WHERE proname = 'audit_log_append_only'`,
+	); n != 0 {
 		t.Fatal("the trigger function should be gone after rollback")
 	}
 	// The purchase order schema from the previous migration is untouched.
-	if n := count(t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'purchase_order'`); n != 1 {
+	if n := count(
+		t, db, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'purchase_order'`,
+	); n != 1 {
 		t.Fatal("purchase orders must survive rolling back the audit log")
 	}
 
 	testdb.Migrate(t, db, auditLogMigration-1, auditLogMigration)
-	db.MustExec(`INSERT INTO audit_log (entity_type, entity_id, action) VALUES ('purchase_order', 2, 'created')`)
+	db.MustExec(
+		`INSERT INTO audit_log (entity_type, entity_id, action) VALUES ('purchase_order', 2, 'created')`,
+	)
 }
 
 func TestApprovalMigrationAddsDraftStatesAndRollsBackSafely(t *testing.T) {
 	db := testdb.New(t, approvalMigration-1)
 	db.MustExec(`INSERT INTO users (username, password) VALUES ('u', 'x')`)
-	mustFail(t, db, "purchase_order_status_check", `INSERT INTO purchase_order (status) VALUES ('draft')`)
-	db.MustExec(`INSERT INTO purchase_order (status, created_by_id) SELECT s, (SELECT id FROM users) FROM unnest(ARRAY['open', 'closed']) s`)
+	mustFail(
+		t,
+		db,
+		"purchase_order_status_check",
+		`INSERT INTO purchase_order (status) VALUES ('draft')`,
+	)
+	db.MustExec(
+		`INSERT INTO purchase_order (status, created_by_id) SELECT s, (SELECT id FROM users) FROM unnest(ARRAY['open', 'closed']) s`,
+	)
 
 	testdb.Migrate(t, db, approvalMigration-1, approvalMigration)
 	// Orders from before approval existed count as approved by their author.
-	if n := count(t, db, `SELECT count(*) FROM purchase_order WHERE approved_by_id = created_by_id AND approved_at IS NOT NULL`); n != 2 {
+	if n := count(
+		t,
+		db,
+		`SELECT count(*) FROM purchase_order WHERE approved_by_id = created_by_id AND approved_at IS NOT NULL`,
+	); n != 2 {
 		t.Fatalf("existing orders should be marked approved, got %d", n)
 	}
 	for _, status := range []string{"draft", "pending_approval", "open"} {
-		db.MustExec(`INSERT INTO purchase_order (status, created_by_id) VALUES ($1, (SELECT id FROM users))`, status)
+		db.MustExec(
+			`INSERT INTO purchase_order (status, created_by_id) VALUES ($1, (SELECT id FROM users))`,
+			status,
+		)
 	}
-	mustFail(t, db, "purchase_order_status_check", `INSERT INTO purchase_order (status) VALUES ('approved')`)
-	db.MustExec(`UPDATE purchase_order SET approved_by_id = (SELECT id FROM users), approved_at = NOW() WHERE status = 'open'`)
+	mustFail(
+		t,
+		db,
+		"purchase_order_status_check",
+		`INSERT INTO purchase_order (status) VALUES ('approved')`,
+	)
+	db.MustExec(
+		`UPDATE purchase_order SET approved_by_id = (SELECT id FROM users), approved_at = NOW() WHERE status = 'open'`,
+	)
 
 	// Rolling back closes the orders that were never approved and keeps every row.
 	testdb.Rollback(t, db, approvalMigration)
 	if n := count(t, db, `SELECT count(*) FROM purchase_order`); n != 5 {
 		t.Fatalf("no order may be lost on rollback, got %d", n)
 	}
-	if n := count(t, db, `SELECT count(*) FROM purchase_order WHERE status IN ('draft', 'pending_approval')`); n != 0 {
+	if n := count(
+		t, db, `SELECT count(*) FROM purchase_order WHERE status IN ('draft', 'pending_approval')`,
+	); n != 0 {
 		t.Fatalf("drafts cannot exist under the old rules, got %d", n)
 	}
-	if n := count(t, db, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'purchase_order' AND column_name = 'approved_by_id'`); n != 0 {
+	if n := count(
+		t,
+		db,
+		`SELECT count(*) FROM information_schema.columns WHERE table_name = 'purchase_order' AND column_name = 'approved_by_id'`,
+	); n != 0 {
 		t.Fatal("approved_by_id should be gone after rollback")
 	}
 
@@ -243,7 +318,10 @@ func TestPurchaseOrderPermissionsMigration(t *testing.T) {
 	// The permissions the app checks for are named exactly as it builds them at login:
 	// lowercase resource:action.
 	var keys []string
-	if err := db.Select(&keys, `SELECT lower(resource || ':' || action) FROM permissions WHERE resource = 'PurchaseOrder' ORDER BY 1`); err != nil {
+	if err := db.Select(
+		&keys,
+		`SELECT lower(resource || ':' || action) FROM permissions WHERE resource = 'PurchaseOrder' ORDER BY 1`,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(keys, ",") != "purchaseorder:approve,purchaseorder:draft" {
@@ -271,7 +349,9 @@ func TestPurchaseOrderPermissionsMigration(t *testing.T) {
 	if len(granted()) != 0 {
 		t.Fatal("rollback should remove the grants")
 	}
-	if n := count(t, db, `SELECT count(*) FROM permissions WHERE resource = 'PurchaseOrder'`); n != 0 {
+	if n := count(
+		t, db, `SELECT count(*) FROM permissions WHERE resource = 'PurchaseOrder'`,
+	); n != 0 {
 		t.Fatalf("rollback should remove the permissions, got %d", n)
 	}
 }
@@ -409,7 +489,10 @@ func TestCustomerMigration(t *testing.T) {
 		t.Fatalf("expected %s, got %s", want, got)
 	}
 	var keys []string
-	if err = db.Select(&keys, `SELECT lower(resource || ':' || action) FROM permissions WHERE resource = 'Customer' ORDER BY 1`); err != nil {
+	if err = db.Select(
+		&keys,
+		`SELECT lower(resource || ':' || action) FROM permissions WHERE resource = 'Customer' ORDER BY 1`,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(keys, ",") != "customer:manage,customer:view" {
@@ -432,7 +515,9 @@ func TestCustomerMigration(t *testing.T) {
 		Consent bool `db:"contact_consent"`
 		Version int  `db:"version"`
 	}
-	if err = db.Get(&c, `SELECT contact_consent, version FROM customer WHERE name = 'Walk-in one'`); err != nil {
+	if err = db.Get(
+		&c, `SELECT contact_consent, version FROM customer WHERE name = 'Walk-in one'`,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if c.Consent || c.Version != 1 {
@@ -494,8 +579,10 @@ func TestOverReceiptMigrationFindsARenamedCheck(t *testing.T) {
 	db.MustExec(`ALTER TABLE purchase_order_item
 		RENAME CONSTRAINT purchase_order_item_check TO some_other_name`)
 	testdb.Migrate(t, db, overReceiptMigration-1, overReceiptMigration)
-	db.MustExec(`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity)
-		VALUES ((SELECT id FROM purchase_order), 'Alpha', 10, 12)`)
+	db.MustExec(
+		`INSERT INTO purchase_order_item (purchase_order_id, item_name, quantity, received_quantity)
+		VALUES ((SELECT id FROM purchase_order), 'Alpha', 10, 12)`,
+	)
 }
 
 func TestSalesCustomerMigration(t *testing.T) {
@@ -522,7 +609,9 @@ func TestSalesCustomerMigration(t *testing.T) {
 	mustFail(t, db, "sales_customer_id_fkey", addSale, "NEW-3", customer+100)
 	// A customer with sales can't be deleted from under them.
 	mustFail(t, db, "sales_customer_id_fkey", `DELETE FROM customer WHERE id = $1`, customer)
-	if n := count(t, db, `SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`); n != 1 {
+	if n := count(
+		t, db, `SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`,
+	); n != 1 {
 		t.Fatalf("expected the sales_customer_idx index, got %d", n)
 	}
 
@@ -532,7 +621,9 @@ func TestSalesCustomerMigration(t *testing.T) {
 		t.Fatalf("rolling back must keep the sales, got %d", n)
 	}
 	testdb.Migrate(t, db, salesCustomerMigration-1, salesCustomerMigration)
-	if n := count(t, db, `SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`); n != 1 {
+	if n := count(
+		t, db, `SELECT count(*) FROM pg_indexes WHERE indexname = 'sales_customer_idx'`,
+	); n != 1 {
 		t.Fatalf("expected the index again after re-applying, got %d", n)
 	}
 }

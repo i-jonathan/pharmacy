@@ -24,14 +24,19 @@ func InitInventoryRouter(svc service.InventoryService, tmpl *template.Template) 
 	mayApprove := middleware.RequirePermissions(
 		constant.RequireAllPermissions, constant.ApprovePurchaseOrderPermissionKey,
 	)
-	inventoryMux.HandleFunc(http.MethodGet+" /purchase-orders", inventoryController.ListPurchaseOrders)
+	inventoryMux.HandleFunc(
+		http.MethodGet+" /purchase-orders", inventoryController.ListPurchaseOrders,
+	)
 	inventoryMux.Handle(http.MethodGet+" /purchase-orders/pending-count",
 		mayApprove(http.HandlerFunc(inventoryController.CountPendingPurchaseOrders)))
 	inventoryMux.Handle(http.MethodPost+" /purchase-orders",
 		mayDraft(http.HandlerFunc(inventoryController.SavePurchaseOrder)))
-	inventoryMux.HandleFunc(http.MethodGet+" /purchase-orders/{id}", inventoryController.GetPurchaseOrder)
 	inventoryMux.HandleFunc(
-		http.MethodGet+" /purchase-orders/{id}/history", inventoryController.GetPurchaseOrderHistory,
+		http.MethodGet+" /purchase-orders/{id}", inventoryController.GetPurchaseOrder,
+	)
+	inventoryMux.HandleFunc(
+		http.MethodGet+" /purchase-orders/{id}/history",
+		inventoryController.GetPurchaseOrderHistory,
 	)
 	inventoryMux.Handle(http.MethodPost+" /purchase-orders/{id}/submit",
 		mayDraft(http.HandlerFunc(inventoryController.SubmitPurchaseOrder)))
@@ -68,19 +73,38 @@ func InitInventoryRouter(svc service.InventoryService, tmpl *template.Template) 
 		mayAdjustStock(http.HandlerFunc(inventoryController.CountStockFlags)))
 	inventoryMux.Handle(http.MethodPost+" /stock-flags/{id}/dismiss",
 		mayAdjustStock(http.HandlerFunc(inventoryController.DismissStockFlag)))
-	inventoryMux.HandleFunc(http.MethodPost+" /receive-items/hold", inventoryController.HoldReceivingItems)
-	inventoryMux.HandleFunc(http.MethodGet+" /receive-items/held/api", inventoryController.FetchHeldReceivingItemsJSON)
-	inventoryMux.HandleFunc(http.MethodDelete+" /receive-items/held/{reference}", inventoryController.DeleteHeldReceivingItems)
+	inventoryMux.HandleFunc(
+		http.MethodPost+" /receive-items/hold", inventoryController.HoldReceivingItems,
+	)
+	inventoryMux.HandleFunc(
+		http.MethodGet+" /receive-items/held/api", inventoryController.FetchHeldReceivingItemsJSON,
+	)
+	inventoryMux.HandleFunc(
+		http.MethodDelete+" /receive-items/held/{reference}",
+		inventoryController.DeleteHeldReceivingItems,
+	)
 	inventoryMux.HandleFunc(http.MethodGet+" /search", inventoryController.SearchForProduct)
-	inventoryMux.HandleFunc(http.MethodGet+" /suppliers/search", inventoryController.SearchForSuppliers)
+	inventoryMux.HandleFunc(
+		http.MethodGet+" /suppliers/search", inventoryController.SearchForSuppliers,
+	)
 	inventoryMux.HandleFunc(http.MethodPost+" /receive-items", inventoryController.ReceiveSupply)
-	inventoryMux.HandleFunc(http.MethodGet+" /report/stock", inventoryController.DownloadInventoryReport)
+	inventoryMux.HandleFunc(
+		http.MethodGet+" /report/stock", inventoryController.DownloadInventoryReport,
+	)
 	inventoryMux.HandleFunc(http.MethodGet+" /item-list", inventoryController.FetchInventory)
-	inventoryMux.HandleFunc(http.MethodGet+" /top-selling", inventoryController.GetTopSellingProducts)
+	inventoryMux.HandleFunc(
+		http.MethodGet+" /top-selling", inventoryController.GetTopSellingProducts,
+	)
 	inventoryMux.HandleFunc(http.MethodGet+" /product/{id}", inventoryController.GetProductDetails)
-	inventoryMux.HandleFunc(http.MethodGet+" /received-items-history/api", inventoryController.FetchReceivedItemsHistory)
-	inventoryMux.Handle(http.MethodPut+" /product/{id}",
-		middleware.RequirePermissions(constant.RequireAllPermissions, constant.EditInventoryPermissionKey)(
+	inventoryMux.HandleFunc(
+		http.MethodGet+" /received-items-history/api",
+		inventoryController.FetchReceivedItemsHistory,
+	)
+	inventoryMux.Handle(
+		http.MethodPut+" /product/{id}",
+		middleware.RequirePermissions(
+			constant.RequireAllPermissions, constant.EditInventoryPermissionKey,
+		)(
 			http.HandlerFunc(inventoryController.UpdateProduct),
 		),
 	)

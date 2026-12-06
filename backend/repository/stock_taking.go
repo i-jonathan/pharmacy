@@ -11,10 +11,16 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-func (r *repo) CreateStockTaking(ctx context.Context, stockTakingData model.StockTaking) (int, error) {
+func (r *repo) CreateStockTaking(
+	ctx context.Context, stockTakingData model.StockTaking,
+) (int, error) {
 	var id int
 	err := r.Data.QueryRowContext(
-		ctx, createStockTakingQuery, stockTakingData.Name, stockTakingData.Status, stockTakingData.CreatedByID,
+		ctx,
+		createStockTakingQuery,
+		stockTakingData.Name,
+		stockTakingData.Status,
+		stockTakingData.CreatedByID,
 	).Scan(&id)
 
 	if err != nil {
@@ -35,7 +41,9 @@ func (r *repo) GetStockTaking(ctx context.Context, stockTakingID int) (model.Sto
 	return stockTaking, nil
 }
 
-func (r *repo) GetStockTakingItems(ctx context.Context, stockTakingID int) (types.StockTakingItems, error) {
+func (r *repo) GetStockTakingItems(
+	ctx context.Context, stockTakingID int,
+) (types.StockTakingItems, error) {
 	var stockTakingItems types.StockTakingItems
 
 	err := r.Data.SelectContext(ctx, &stockTakingItems, getStockTakingItemsQuery, stockTakingID)
@@ -106,8 +114,17 @@ func (r *repo) CountedStockTakingItemsTx(
 	return items, err
 }
 
-func (r *repo) CompleteStockTakingTx(ctx context.Context, tx *sqlx.Tx, stockTakingID, userID int) error {
-	_, err := tx.ExecContext(ctx, completeStockTakingQuery, stockTakingID, model.StockTakingCompleted, time.Now(), userID)
+func (r *repo) CompleteStockTakingTx(
+	ctx context.Context, tx *sqlx.Tx, stockTakingID, userID int,
+) error {
+	_, err := tx.ExecContext(
+		ctx,
+		completeStockTakingQuery,
+		stockTakingID,
+		model.StockTakingCompleted,
+		time.Now(),
+		userID,
+	)
 	return err
 }
 
