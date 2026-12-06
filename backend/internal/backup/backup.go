@@ -66,11 +66,21 @@ func (m *Maker) Dump(ctx context.Context) (string, int64, error) {
 	final := filepath.Join(m.Dir, name)
 	temp := final + partial
 	defer os.Remove(temp)
+	// Create the file owner-only before pg_dump writes to it (pg_dump keeps the mode of a file
+	// that exists), so the health data in it is never readable by others, even half-written.
+	if f, err := os.OpenFile(temp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err != nil {
+		return "", 0, err
+	} else if err := f.Close(); err != nil {
+		return "", 0, err
+	}
 
 	err := m.Runner.Run(ctx, Command{
 		Path: m.Tools.PgDump,
 		Args: []string{
 			"-Fc", "--no-password", "-f", temp,
+			// The run making this backup is in it as "running"; restored, the server would
+			// mark it failed. A restored database starts with no backup history instead.
+			"--exclude-table-data=backup_run",
 			"--host", m.Conn.Host, "--port", m.Conn.Port,
 			"--username", m.Conn.User, "--dbname", m.Conn.Name,
 		},

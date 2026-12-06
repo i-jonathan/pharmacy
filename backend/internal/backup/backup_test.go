@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,6 +33,10 @@ func (f *fakeRunner) Run(_ context.Context, cmd Command) error {
 			return f.dumpErr
 		}
 		out := cmd.Args[slices.Index(cmd.Args, "-f")+1]
+		// The file must already exist, owner-only, before pg_dump writes health data to it.
+		if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0o600 {
+			return fmt.Errorf("%s should exist with mode 0600 before pg_dump runs: %v", out, err)
+		}
 		return os.WriteFile(out, []byte(dumpContent), 0o600)
 	case "pg_restore":
 		if f.restoreErr != nil {
@@ -110,6 +115,9 @@ func TestDumpWritesACheckedBackup(t *testing.T) {
 	}
 
 	dump := r.calls[0]
+	if !slices.Contains(dump.Args, "--exclude-table-data=backup_run") {
+		t.Fatalf("the backup history must not be in the backup (it holds this run as running)")
+	}
 	if !slices.Contains(dump.Args, "-Fc") || !slices.Contains(dump.Args, "--no-password") {
 		t.Fatalf(
 			"pg_dump should write the compressed custom format without prompting: %v", dump.Args,

@@ -22,6 +22,13 @@ shop's computer: how to set it up, how to tell it is working, and how to get the
   folder isn't there (the drive is unplugged), the backup is still made, Backups shows a red
   warning, and the next backup also copies every one the drive missed. An older backup that can't
   be copied doesn't stop the others: the run says *Copied, but older backups not copied: …*.
+- **Checks on the tools:** `pg_dump` must be at least the database server's version, and
+  `pg_restore` at least `pg_dump`'s (it reads every backup back).
+- **A shop opening after a few days closed** sees an amber "last good backup is N days old" only
+  until the day's first backup has had its chance (or while a backup is running); it turns red if
+  that doesn't fix it. A backup cut short by the server stopping is amber the same way.
+- **A wrong clock:** a backup dated after now (the clock was ahead, then corrected) doesn't count as
+  today's, so backups carry on, and Backups says to check the computer's date and time.
 - **Clearing old ones:** backups older than `BACKUP_KEEP_DAYS` (14 by default) are deleted from both
   folders, but the 3 newest are always kept, so weeks of failed backups never leave a folder empty.
   Only files named `pharmacy-<date>-<time>.dump` / `.dump.age` are ever deleted.
@@ -157,13 +164,17 @@ Delete the decrypted `pharmacy.dump` once restored: it is not encrypted.
 
 A restored database carries its migration history, so the server starts on it without running
 migrations again, as long as it is the same version of the program (or a newer one, followed by
-`make migrate-up` as usual).
+`make migrate-up` as usual). Its list of backups starts empty: backups leave out their own history
+(the run being made would come back as "running"), and the next backup appears as usual.
 
 ## Running in Docker
 
-The image has the PostgreSQL 18 client tools and writes backups to `/backups`: mount a volume
-there, and one for the copy folder (set `BACKUP_COPY_DIR` to its path in the container). The tools
-must be at least the database server's version, so keep the `postgres` image on 18 (T-159).
+The image has the PostgreSQL 18 client tools and writes backups to `/backups`, which `compose.yml`
+keeps in the `backups` volume, so they survive the container being rebuilt. For the encrypted copy,
+also mount the copy drive or folder into the container and set `BACKUP_COPY_DIR` to where it is
+mounted. Set `TZ` (compose sets `Africa/Lagos`) so the backup day and file names follow the shop's
+clock, not UTC. The tools must be at least the database server's version: compose pins the
+`postgres` image to 18 to match, so upgrade the two together.
 
 ## For developers
 

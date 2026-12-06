@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	backupKeepMin = 3
+	backupKeepMin   = 3
+	defaultKeepDays = 14
 	// A dump that takes longer than this has hung.
 	backupTimeout = 30 * time.Minute
 	// The schedule waits this long after start-up, and this long after a failed attempt.
@@ -54,9 +55,22 @@ type backupService struct {
 	running sync.Mutex
 	busy    bool
 	busyMu  sync.Mutex
+
+	// startedAt is when the schedule started; zero before Start.
+	startedAt time.Time
+
+	toolsMu        sync.Mutex
+	toolsCheckedAt time.Time
+	toolsLine      string
+	toolsErr       error
 }
 
 func NewBackupService(repo repository.PharmacyRepository, cfg BackupConfig) *backupService {
+	if cfg.KeepDays < 1 {
+		log.Printf("backup: BACKUP_KEEP_DAYS=%d is below 1; keeping %d days", cfg.KeepDays,
+			defaultKeepDays)
+		cfg.KeepDays = defaultKeepDays
+	}
 	return &backupService{
 		repo:    repo,
 		cfg:     cfg,
@@ -246,6 +260,16 @@ func (s *backupService) tools(ctx context.Context) (backup.Tools, string, error)
 		if err == nil {
 			err = backup.CheckVersion(major, server)
 		}
+		// pg_restore reads every backup back: it must read what this pg_dump writes.
+		if err == nil {
+			var restoreMajor int
+			restoreMajor, _, err = backup.ToolVersion(ctx, s.runner, tools.PgRestore)
+			if err == nil && restoreMajor < major {
+				err = fmt.Errorf("pg_restore %d (%s) can't read backups made by pg_dump %d; "+
+					"install the PostgreSQL %d tools together, or set PG_BIN_DIR to them",
+					restoreMajor, tools.PgRestore, major, major)
+			}
+		}
 		if err == nil {
 			return tools, line, nil
 		}
@@ -267,7 +291,7 @@ func (s *backupService) Status(ctx context.Context) (types.BackupStatus, error) 
 		return types.BackupStatus{}, httperror.ServerError("failed to load the backups", err)
 	}
 	status := types.BackupStatus{
-		Warning:   backupWarning(s.now(), s.cfg.Enabled, latestFinished(runs), lastOK),
+		Warning:   backupWarning(s.now(), s.state(), latestFinished(runs), lastOK),
 		LastOK:    lastOK,
 		Running:   s.Running(),
 		Enabled:   s.cfg.Enabled,
@@ -277,13 +301,27 @@ func (s *backupService) Status(ctx context.Context) (types.BackupStatus, error) 
 		KeepDays:  s.cfg.KeepDays,
 		Runs:      runs,
 	}
-	_, line, err := s.tools(ctx)
+	line, err := s.cachedToolCheck(ctx)
 	status.ToolsFound = err == nil
 	status.ToolVersion = line
 	if err != nil {
 		status.ToolError = err.Error()
 	}
 	return status, nil
+}
+
+// cachedToolCheck is the tools check for the panel, kept a minute: the panel reloads every two
+// seconds while a backup runs, and each check starts pg_dump and pg_restore once per install.
+// A backup itself always checks afresh.
+func (s *backupService) cachedToolCheck(ctx context.Context) (string, error) {
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
+	if !s.toolsCheckedAt.IsZero() && s.now().Sub(s.toolsCheckedAt) < time.Minute {
+		return s.toolsLine, s.toolsErr
+	}
+	_, s.toolsLine, s.toolsErr = s.tools(ctx)
+	s.toolsCheckedAt = s.now()
+	return s.toolsLine, s.toolsErr
 }
 
 // Warning is the notice the sidebar shows, if any.
@@ -296,7 +334,21 @@ func (s *backupService) Warning(ctx context.Context) (types.BackupWarning, error
 	if err != nil {
 		return types.BackupWarning{}, httperror.ServerError("failed to load the backups", err)
 	}
-	return backupWarning(s.now(), s.cfg.Enabled, latestFinished(runs), lastOK), nil
+	return backupWarning(s.now(), s.state(), latestFinished(runs), lastOK), nil
+}
+
+func (s *backupService) state() backupState {
+	return backupState{enabled: s.cfg.Enabled, startingUp: s.startingUp(), running: s.Running()}
+}
+
+// startingUp is true until the schedule's first attempt has had its chance (plus a few minutes
+// to run), so a shop opening after a long weekend isn't shown an error the first backup of the
+// day is about to clear.
+func (s *backupService) startingUp() bool {
+	s.busyMu.Lock()
+	startedAt := s.startedAt
+	s.busyMu.Unlock()
+	return !startedAt.IsZero() && s.now().Sub(startedAt) < backupStartDelay+backupCheckEvery
 }
 
 func latestFinished(runs []types.BackupRun) *types.BackupRun {
@@ -309,28 +361,59 @@ func latestFinished(runs []types.BackupRun) *types.BackupRun {
 }
 
 // backupWarning picks the one thing an admin most needs to know about backups: errors before
-// warnings.
+// backupState is what, besides the runs, decides the warning.
+type backupState struct {
+	enabled bool
+	// startingUp: the schedule's first attempt hasn't had its chance yet.
+	startingUp bool
+	// running: a backup is being made right now.
+	running bool
+}
+
+// interruptedRun is the error of a run the server stopped in the middle of.
+const interruptedRun = "The server stopped before this backup finished."
+
+// backupWarning picks the one thing an admin most needs to know about backups: errors before
+// warnings. What the next backup, already on its way, is about to fix is only amber.
 func backupWarning(
-	now time.Time, enabled bool, latest, lastOK *types.BackupRun,
+	now time.Time, state backupState, latest, lastOK *types.BackupRun,
 ) types.BackupWarning {
 	warn := func(msg string) types.BackupWarning { return types.BackupWarning{Level: "warning", Message: msg} }
 	fail := func(msg string) types.BackupWarning { return types.BackupWarning{Level: "error", Message: msg} }
+	// soon is amber while a backup is running or the first one is about to start.
+	soon := func(msg string) types.BackupWarning {
+		switch {
+		case state.running:
+			return warn(msg + " A backup is being made now.")
+		case state.startingUp:
+			return warn(msg + " Today's backup starts a few minutes after the server.")
+		}
+		return fail(msg)
+	}
 
-	if !enabled {
+	if !state.enabled {
 		return fail("Automatic backups are turned off (BACKUP_ENABLED).")
 	}
 	if latest != nil && latest.Status == types.BackupStatusFailed {
-		msg := "The last backup failed."
-		if latest.Error != nil {
-			msg = "The last backup failed: " + *latest.Error
+		if latest.Error == nil {
+			return fail("The last backup failed.")
 		}
-		return fail(msg)
+		if *latest.Error == interruptedRun {
+			return soon("The last backup was cut short when the server stopped.")
+		}
+		return fail("The last backup failed: " + *latest.Error)
 	}
 	if lastOK == nil {
 		return warn("No backup has been made yet.")
 	}
+	// A backup dated well ahead means the computer's clock was wrong then, or is now: the
+	// schedule treats it as stale, and the admin should check the clock.
+	if lastOK.StartedAt.After(now.Add(time.Hour)) {
+		return fail("The last backup is dated " + lastOK.StartedAt.Format("2 Jan 2006 15:04") +
+			", after now: check this computer's date and time.")
+	}
 	if age := now.Sub(lastOK.StartedAt); age > backupOverdue {
-		return fail(fmt.Sprintf("The last good backup is %d days old.", int(age.Hours()/24)))
+		return soon(fmt.Sprintf("The last good backup is %d days old.", int(age.Hours()/24)))
 	}
 	copyStatus := ""
 	if lastOK.CopyStatus != nil {
@@ -357,24 +440,28 @@ func backupWarning(
 }
 
 // dueForBackup is the schedule: once the server has been up a while, back up when today has no
-// good backup yet and the last attempt wasn't within the hour.
+// good backup yet and the last attempt wasn't within the hour. Times after now (the clock was
+// ahead, or has been set back) count as stale, so a wrong clock can't stop backups.
 func dueForBackup(now, startedAt time.Time, times types.BackupTimes) bool {
 	if now.Sub(startedAt) < backupStartDelay {
 		return false
 	}
 	y, m, d := now.Date()
 	startOfDay := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
-	if times.LastOK != nil && !times.LastOK.Before(startOfDay) {
+	if times.LastOK != nil && !times.LastOK.Before(startOfDay) && !times.LastOK.After(now) {
 		return false
 	}
-	return times.LastAttempt == nil || now.Sub(*times.LastAttempt) >= backupRetryDelay
+	if times.LastAttempt == nil || times.LastAttempt.After(now) {
+		return true
+	}
+	return now.Sub(*times.LastAttempt) >= backupRetryDelay
 }
 
 // Start marks runs the last server left unfinished as failed and, when backups are enabled,
 // starts the daily schedule. It returns at once; the schedule stops with ctx.
 func (s *backupService) Start(ctx context.Context) {
 	if err := s.repo.FailUnfinishedBackupRuns(
-		ctx, "The server stopped before this backup finished.",
+		ctx, interruptedRun,
 	); err != nil {
 		log.Printf("backup: marking unfinished runs: %v", err)
 	}
@@ -383,6 +470,9 @@ func (s *backupService) Start(ctx context.Context) {
 		return
 	}
 	startedAt := s.now()
+	s.busyMu.Lock()
+	s.startedAt = startedAt
+	s.busyMu.Unlock()
 	go func() {
 		ticker := time.NewTicker(backupCheckEvery)
 		defer ticker.Stop()
@@ -415,10 +505,18 @@ func (s *backupService) tick(ctx context.Context, startedAt time.Time) {
 }
 
 // DefaultBackupDir is a "backups" folder beside the server's executable, or in the working
-// folder under `go run`, whose executable lives in a temporary folder that is deleted.
+// folder under `go run`, whose executable lives in a temporary go-build folder (under the temp
+// folder, or GOTMPDIR) that is deleted.
 func DefaultBackupDir() string {
 	exe, err := os.Executable()
-	if err != nil || strings.HasPrefix(exe, os.TempDir()) {
+	if err != nil {
+		return "backups"
+	}
+	return defaultBackupDirFor(exe, os.TempDir())
+}
+
+func defaultBackupDirFor(exe, tempDir string) string {
+	if strings.HasPrefix(exe, tempDir) || strings.Contains(filepath.ToSlash(exe), "/go-build") {
 		return "backups"
 	}
 	return filepath.Join(filepath.Dir(exe), "backups")

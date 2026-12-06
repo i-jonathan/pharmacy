@@ -115,6 +115,33 @@ func waitForRun(t *testing.T, db *sqlx.DB, id int64) types.BackupRun {
 	return types.BackupRun{}
 }
 
+func TestABackupOfOverTwoGigabytesIsRecorded(t *testing.T) {
+	db := testdb.New(t, 0)
+	store := repository.NewStore(db)
+	tx, err := store.BeginTx(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.CreateBackupRunTx(context.Background(), tx, types.BackupTriggerScheduled, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CommitTx(tx); err != nil {
+		t.Fatal(err)
+	}
+	err = store.FinishBackupRun(context.Background(), id, types.BackupResult{
+		Status: types.BackupStatusOK, FileName: "pharmacy-20261206-101500.dump",
+		SizeBytes: 3_000_000_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.FetchBackupRun(context.Background(), id)
+	if err != nil || run.SizeBytes == nil || *run.SizeBytes != 3_000_000_000 {
+		t.Fatalf("got %+v, %v", run.SizeBytes, err)
+	}
+}
+
 func deref(s *string) string {
 	if s == nil {
 		return ""
@@ -206,6 +233,14 @@ func sameRows(t *testing.T, want, got *sqlx.DB) {
 		t.Fatalf("expected the whole schema, found %d tables", len(tables))
 	}
 	for _, table := range tables {
+		if table == "backup_run" {
+			// Left out of backups on purpose: it holds the run making the backup as running.
+			var n int
+			if err := got.Get(&n, `SELECT count(*) FROM backup_run`); err != nil || n != 0 {
+				t.Errorf("backup_run should restore empty, got %d rows (%v)", n, err)
+			}
+			continue
+		}
 		var a, b int
 		q := `SELECT count(*) FROM "` + table + `"`
 		if err := want.Get(&a, q); err != nil {

@@ -170,12 +170,14 @@ async function backUpNow() {
     if (!res.ok) {
       runError.value = (await readError(res, "The backup couldn't be started.")).message;
     }
+    // Keep the button busy until the reloaded status says the backup is running, so a second
+    // click can't land in between and be refused.
+    await load();
   } catch {
     runError.value = "Couldn't reach the server.";
   } finally {
     running.value = false;
   }
-  await load();
   followRun();
 }
 
@@ -203,7 +205,8 @@ const copySummary = computed(() => {
   const s = status.value;
   if (!s.copy_dir) return "Not set";
   if (!s.last_ok) return "Nothing copied yet";
-  return s.last_ok.copy_status === "copied" ? "Up to date" : "Behind";
+  if (s.last_ok.copy_status !== "copied") return "Behind";
+  return s.last_ok.copy_error ? "Partly copied" : "Up to date";
 });
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });

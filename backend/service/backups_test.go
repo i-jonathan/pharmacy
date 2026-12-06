@@ -297,12 +297,60 @@ func TestAnOldPgDumpOnPathIsPassedOver(t *testing.T) {
 	}
 	newer := `C:\Program Files\PostgreSQL\18\bin\pg_dump.exe`
 	pg.versions = map[string]string{
-		`C:\old\pg_dump.exe`: "pg_dump (PostgreSQL) 14.2\n",
-		newer:                "pg_dump (PostgreSQL) 18.6\n",
+		`C:\old\pg_dump.exe`:    "pg_dump (PostgreSQL) 14.2\n",
+		`C:\old\pg_restore.exe`: "pg_restore (PostgreSQL) 14.2\n",
+		newer:                   "pg_dump (PostgreSQL) 18.6\n",
+		`C:\Program Files\PostgreSQL\18\bin\pg_restore.exe`: "pg_restore (PostgreSQL) 18.6\n",
 	}
 	runNow(t, s, 1)
 	if res := repo.result(t, 1); res.Status != types.BackupStatusOK || pg.dumpedBy != newer {
 		t.Fatalf("expected the 18 install used, got %+v by %s", res, pg.dumpedBy)
+	}
+}
+
+func TestAPgRestoreOlderThanPgDumpIsRefused(t *testing.T) {
+	s, repo, pg := newBackupTestService(t, BackupConfig{})
+	pg.versions = map[string]string{
+		"/pg/bin/pg_dump":    "pg_dump (PostgreSQL) 18.6\n",
+		"/pg/bin/pg_restore": "pg_restore (PostgreSQL) 15.3\n",
+	}
+	runNow(t, s, 1)
+	res := repo.result(t, 1)
+	if res.Status != types.BackupStatusFailed ||
+		!strings.Contains(
+			res.Error, "pg_restore 15",
+		) || !strings.Contains(res.Error, "pg_dump 18") {
+		t.Fatalf("expected the mismatched pg_restore named, got %+v", res)
+	}
+}
+
+func TestOverdueIsOnlyAmberWhileTheServerIsStartingUp(t *testing.T) {
+	now := time.Date(2026, 12, 7, 8, 5, 0, 0, time.Local)
+	friday := now.Add(-62 * time.Hour)
+	ok := &types.BackupRun{Status: types.BackupStatusOK, StartedAt: friday}
+	if w := backupWarning(
+		now, backupState{enabled: true, startingUp: true}, ok, ok,
+	); w.Level != "warning" ||
+		!strings.Contains(w.Message, "starts a few minutes") {
+		t.Fatalf("opening after the weekend should be amber, got %+v", w)
+	}
+	if w := backupWarning(now, backupState{enabled: true}, ok, ok); w.Level != "error" {
+		t.Fatalf("once the first attempt had its chance it is red, got %+v", w)
+	}
+
+	s, _, _ := newBackupTestService(t, BackupConfig{})
+	clock := now
+	s.now = func() time.Time { return clock }
+	if s.startingUp() {
+		t.Fatal("before Start there is no start-up to wait for")
+	}
+	s.startedAt = now
+	if !s.startingUp() {
+		t.Fatal("just started: starting up")
+	}
+	clock = now.Add(backupStartDelay + backupCheckEvery)
+	if s.startingUp() {
+		t.Fatal("after the first attempt's chance: no longer starting up")
 	}
 }
 
@@ -344,9 +392,14 @@ func TestAnOlderBackupThatCantBeCopiedDoesNotUndoTodaysCopy(t *testing.T) {
 	if res.CopyStatus != types.BackupCopied || !strings.Contains(res.CopyError, "older backups") {
 		t.Fatalf("expected today's copy kept and the older one noted, got %+v", res)
 	}
-	w := backupWarning(time.Now(), true, &types.BackupRun{Status: "ok"}, &types.BackupRun{
-		Status: "ok", StartedAt: time.Now(), CopyStatus: &res.CopyStatus, CopyError: &res.CopyError,
-	})
+	w := backupWarning(
+		time.Now(), backupState{enabled: true}, &types.BackupRun{Status: "ok"}, &types.BackupRun{
+			Status:     "ok",
+			StartedAt:  time.Now(),
+			CopyStatus: &res.CopyStatus,
+			CopyError:  &res.CopyError,
+		},
+	)
 	if w.Level != "warning" || !strings.Contains(w.Message, "older backups") {
 		t.Fatalf("expected an amber warning about the older backups, got %+v", w)
 	}
@@ -356,7 +409,7 @@ func TestAnOlderBackupThatCantBeCopiedDoesNotUndoTodaysCopy(t *testing.T) {
 type damagedAware struct{ *pgFake }
 
 func (d *damagedAware) Run(ctx context.Context, cmd backup.Command) error {
-	if toolName(cmd.Path) == "pg_restore" {
+	if toolName(cmd.Path) == "pg_restore" && !slices.Contains(cmd.Args, "--version") {
 		var data []byte
 		if cmd.Stdin != nil {
 			data, _ = io.ReadAll(cmd.Stdin)
@@ -394,6 +447,14 @@ func TestDueForBackup(t *testing.T) {
 		{"failed an hour ago", at(9, 41),
 			types.BackupTimes{LastOK: &yesterday, LastAttempt: ptr(at(8, 40))}, true},
 	}
+	nextMonth := time.Date(2027, 1, 6, 9, 0, 0, 0, time.Local)
+	cases = append(cases, struct {
+		name  string
+		now   time.Time
+		times types.BackupTimes
+		want  bool
+	}{"clock set back after backups dated ahead", at(9, 0),
+		types.BackupTimes{LastOK: &nextMonth, LastAttempt: &nextMonth}, true})
 	for _, c := range cases {
 		if got := dueForBackup(c.now, started, c.times); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
@@ -429,13 +490,112 @@ func TestBackupWarning(t *testing.T) {
 			"BACKUP_PASSWORD"},
 	}
 	for _, c := range cases {
-		w := backupWarning(now, true, c.latest, c.last)
+		w := backupWarning(now, backupState{enabled: true}, c.latest, c.last)
 		if w.Level != c.level || !strings.Contains(w.Message, c.phrase) {
 			t.Errorf("%s: got %+v", c.name, w)
 		}
 	}
-	if w := backupWarning(now, false, nil, nil); w.Level != "error" ||
+	if w := backupWarning(now, backupState{}, nil, nil); w.Level != "error" ||
 		!strings.Contains(w.Message, "turned off") {
 		t.Errorf("disabled backups should be an error, got %+v", w)
 	}
 }
+
+func TestWarningsWhileTheNextBackupIsOnItsWay(t *testing.T) {
+	now := time.Date(2026, 12, 7, 8, 25, 0, 0, time.Local)
+	ok := &types.BackupRun{Status: types.BackupStatusOK, StartedAt: now.Add(-62 * time.Hour)}
+	interrupted := &types.BackupRun{Status: types.BackupStatusFailed, Error: ptrTo(interruptedRun)}
+	other := &types.BackupRun{Status: types.BackupStatusFailed, Error: ptrTo("disk full")}
+
+	cases := []struct {
+		name          string
+		state         backupState
+		latest        *types.BackupRun
+		level, phrase string
+	}{
+		{"overdue while a backup runs", backupState{enabled: true, running: true}, ok,
+			"warning", "being made now"},
+		{"overdue, nothing on its way", backupState{enabled: true}, ok, "error", "days old"},
+		{"cut short, starting up", backupState{enabled: true, startingUp: true}, interrupted,
+			"warning", "cut short"},
+		{"cut short, nothing on its way", backupState{enabled: true}, interrupted, "error",
+			"cut short"},
+		{"a real failure stays red while starting up",
+			backupState{enabled: true, startingUp: true}, other, "error", "disk full"},
+	}
+	for _, c := range cases {
+		w := backupWarning(now, c.state, c.latest, ok)
+		if w.Level != c.level || !strings.Contains(w.Message, c.phrase) {
+			t.Errorf("%s: got %+v", c.name, w)
+		}
+	}
+}
+
+func TestABackupDatedAheadSaysToCheckTheClock(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.Local)
+	ahead := &types.BackupRun{Status: types.BackupStatusOK, StartedAt: now.AddDate(0, 1, 0)}
+	w := backupWarning(now, backupState{enabled: true}, ahead, ahead)
+	if w.Level != "error" || !strings.Contains(w.Message, "date and time") {
+		t.Fatalf("expected a clock warning, got %+v", w)
+	}
+}
+
+func TestKeepDaysBelowOneFallsBackToTheDefault(t *testing.T) {
+	for _, days := range []int{0, -1} {
+		s := NewBackupService(&fakeBackupRepo{}, BackupConfig{KeepDays: days})
+		if s.cfg.KeepDays != defaultKeepDays {
+			t.Errorf("KeepDays %d: got %d", days, s.cfg.KeepDays)
+		}
+	}
+}
+
+func TestToolCheckForThePanelIsKeptAMinute(t *testing.T) {
+	s, _, pg := newBackupTestService(t, BackupConfig{})
+	clock := time.Date(2026, 12, 6, 12, 0, 0, 0, time.Local)
+	s.now = func() time.Time { return clock }
+	counting := &countingRunner{Runner: pg}
+	s.runner = counting
+	for i := 0; i < 5; i++ {
+		if _, err := s.cachedToolCheck(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if counting.n != 2 { // pg_dump --version and pg_restore --version, once
+		t.Fatalf("expected one check (2 runs), got %d runs", counting.n)
+	}
+	clock = clock.Add(time.Minute)
+	s.cachedToolCheck(context.Background())
+	if counting.n != 4 {
+		t.Fatalf("expected a fresh check after a minute, got %d runs", counting.n)
+	}
+}
+
+type countingRunner struct {
+	backup.Runner
+	n int
+}
+
+func (c *countingRunner) Run(ctx context.Context, cmd backup.Command) error {
+	c.n++
+	return c.Runner.Run(ctx, cmd)
+}
+
+func TestDefaultBackupDirUnderGoRun(t *testing.T) {
+	cases := map[string]string{
+		"/tmp/go-build123/b001/exe/pharmacy":             "backups",
+		"/home/dev/.gotmp/go-build456/b001/exe/pharmacy": "backups",
+		`C:\pharmacy\pharmacy.exe`:                       "", // beside the program
+		"/opt/pharmacy/pharmacy":                         filepath.Join("/opt/pharmacy", "backups"),
+	}
+	for exe, want := range cases {
+		got := defaultBackupDirFor(exe, "/tmp")
+		if want == "" {
+			want = filepath.Join(filepath.Dir(exe), "backups")
+		}
+		if got != want {
+			t.Errorf("%s: got %s, want %s", exe, got, want)
+		}
+	}
+}
+
+func ptrTo(s string) *string { return &s }

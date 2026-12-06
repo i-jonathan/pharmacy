@@ -29,7 +29,7 @@ func (r *repo) FinishBackupRun(ctx context.Context, id int64, result types.Backu
 	_, err := r.Data.ExecContext(ctx, `
 		UPDATE backup_run SET
 		    status = $2, finished_at = now(), file_name = NULLIF($3, ''),
-		    size_bytes = NULLIF($4, 0), copy_status = NULLIF($5, ''), copy_error = NULLIF($6, ''),
+		    size_bytes = NULLIF($4::bigint, 0), copy_status = NULLIF($5, ''), copy_error = NULLIF($6, ''),
 		    error = NULLIF($7, '')
 		WHERE id = $1`,
 		id, result.Status, result.FileName, result.SizeBytes, result.CopyStatus, result.CopyError,

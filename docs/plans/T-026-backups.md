@@ -188,6 +188,34 @@ backup by restoring it into a scratch database. The steps are tested by an integ
 - RunNow reads its own run by id; the restore integration test skips when no new-enough tools are
   found (fails in CI, where `PG_BIN_DIR` is set); the controller reuses `respondServiceError`.
 
+**Second review (`/code-review`, after committing), all seven fixed:**
+- A backup of 2 GB or more was recorded as failed: `NULLIF($4, 0)` typed the size as int4. Now
+  `$4::bigint`, with an integration test that fails without the cast.
+- In Docker, backups lived in the container and were lost on rebuild: `compose.yml` now keeps
+  `/backups` in a `backups` volume.
+- A restored database showed the backup it came from as failed (the dump held its own run as
+  "running"): dumps now leave out `backup_run`'s data.
+- The overdue error showed red for the first minutes after a long weekend: it is amber until the
+  first scheduled attempt has had its chance.
+- A double click on Back up now could show "already being made": the button stays busy until the
+  status reloads.
+- The Docker image ran on UTC: it gets `tzdata`, and compose sets `TZ: Africa/Lagos`.
+- pg_restore's version is checked too (at least pg_dump's), since it reads every backup back.
+
+**Third review (`/code-review`), all nine fixed:**
+- compose's `postgres:latest` is now 19, which the image's pg_dump 18 can't back up: compose pins
+  `postgres:18` (what T-159 asked for).
+- A clock set back after backups dated ahead would stop backups silently: such dates count as
+  stale, and the panel says to check the clock.
+- The overdue error ignored a backup in progress, and a run cut short by a shutdown was red at every
+  start: both are amber while the next backup is on its way.
+- `BACKUP_KEEP_DAYS` below 1 falls back to 14 (it would have pruned everything but 3 at once).
+- The Copy card said "Up to date" when older backups weren't copied: it says "Partly copied".
+- The panel's tool check ran pg_dump/pg_restore on every 2-second poll: kept a minute.
+- The half-written dump was readable by others: it is created 0600 before pg_dump writes, and the
+  image's `/backups` is 0700.
+- `go run` with `GOTMPDIR` set put backups in the build folder: `/go-build` paths are recognised.
+
 
 0. Raise Go to 1.25 (`go.mod`, Dockerfile) and add `filippo.io/age` v1.4.0. Test: `make check`.
 1. Migration `000054_backup_runs` (up/down) and the repository functions for `backup_run`. Test:
