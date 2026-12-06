@@ -11,12 +11,19 @@ import (
 	"pharmacy/service"
 )
 
-func InitStockTakingRouter(svc service.StockTakingService, tmpl *template.Template, wsHub *websocket.Hub) http.Handler {
+func InitStockTakingRouter(
+	svc service.StockTakingService,
+	tmpl *template.Template,
+	wsHub *websocket.Hub,
+) http.Handler {
 	stockTakingController := controller.NewStockTakingController(svc, wsHub)
 	stockTakingMux := http.NewServeMux()
 
 	stockTakingMux.HandleFunc(http.MethodGet+" /api/list", stockTakingController.ListStockTakings)
-	stockTakingMux.HandleFunc(http.MethodPost+" /api/create", stockTakingController.CreateStockTaking)
+	stockTakingMux.HandleFunc(
+		http.MethodPost+" /api/create",
+		stockTakingController.CreateStockTaking,
+	)
 	stockTakingMux.HandleFunc(http.MethodGet+" /api/{id}", stockTakingController.FetchStockTaking)
 	stockTakingMux.Handle(
 		http.MethodPost+" /api/{id}", middleware.RequirePermissions(
@@ -25,8 +32,14 @@ func InitStockTakingRouter(svc service.StockTakingService, tmpl *template.Templa
 			http.HandlerFunc(stockTakingController.CompleteStockTaking),
 		),
 	)
-	stockTakingMux.HandleFunc(http.MethodGet+" /api/{id}/items", stockTakingController.FetchStockTakingItems)
-	stockTakingMux.HandleFunc(http.MethodPost+" /api/{id}/item/{product_id}", stockTakingController.UpdateStockTakingItemCount)
+	stockTakingMux.HandleFunc(
+		http.MethodGet+" /api/{id}/items",
+		stockTakingController.FetchStockTakingItems,
+	)
+	stockTakingMux.HandleFunc(
+		http.MethodPost+" /api/{id}/item/{product_id}",
+		stockTakingController.UpdateStockTakingItemCount,
+	)
 
 	stockTakingMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		httperror.NotFound("Stock Taking Page Not Found", nil).Render(w, tmpl)

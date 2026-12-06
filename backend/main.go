@@ -115,7 +115,10 @@ func main() {
 	adminService := service.NewAdminService(store, accessService)
 	adminRouter := router.InitAdminRouter(adminService, tmpl)
 	r.Handle("/admin/", auth(
-		middleware.RequirePermissions(constant.RequireAllPermissions, constant.AdminAccessPermissionKey)(
+		middleware.RequirePermissions(
+			constant.RequireAllPermissions,
+			constant.AdminAccessPermissionKey,
+		)(
 			adminRouter,
 		),
 	))

@@ -44,10 +44,30 @@ func (s *adminService) forgetAll() {
 
 func (s *adminService) GetModules(_ context.Context) []types.AdminModuleInfo {
 	return []types.AdminModuleInfo{
-		{Name: "Permissions", Description: "Manage access permissions and assign them to roles", Icon: "shield", Path: "permissions"},
-		{Name: "Roles", Description: "View roles and their permission assignments", Icon: "users", Path: "roles"},
-		{Name: "Users", Description: "Manage users, change roles, reset passwords", Icon: "user-cog", Path: "users"},
-		{Name: "Categories", Description: "Manage product categories", Icon: "tags", Path: "categories"},
+		{
+			Name:        "Permissions",
+			Description: "Manage access permissions and assign them to roles",
+			Icon:        "shield",
+			Path:        "permissions",
+		},
+		{
+			Name:        "Roles",
+			Description: "View roles and their permission assignments",
+			Icon:        "users",
+			Path:        "roles",
+		},
+		{
+			Name:        "Users",
+			Description: "Manage users, change roles, reset passwords",
+			Icon:        "user-cog",
+			Path:        "users",
+		},
+		{
+			Name:        "Categories",
+			Description: "Manage product categories",
+			Icon:        "tags",
+			Path:        "categories",
+		},
 	}
 }
 
@@ -95,7 +115,10 @@ func (s *adminService) DeletePermission(ctx context.Context, id int) error {
 	return nil
 }
 
-func (s *adminService) GetRolePermissions(ctx context.Context, roleID int) ([]types.PermissionInfo, error) {
+func (s *adminService) GetRolePermissions(
+	ctx context.Context,
+	roleID int,
+) ([]types.PermissionInfo, error) {
 	perms, err := s.repo.GetRolePermissions(ctx, roleID)
 	if err != nil {
 		log.Println(err)
@@ -123,7 +146,10 @@ func (s *adminService) AssignPermissionToRole(ctx context.Context, roleID, permi
 	return nil
 }
 
-func (s *adminService) RemovePermissionFromRole(ctx context.Context, roleID, permissionID int) error {
+func (s *adminService) RemovePermissionFromRole(
+	ctx context.Context,
+	roleID, permissionID int,
+) error {
 	err := s.repo.RemovePermissionFromRole(ctx, roleID, permissionID)
 	if err != nil {
 		log.Println(err)
@@ -161,7 +187,11 @@ func (s *adminService) UpdateUserRole(ctx context.Context, userID, roleID int) e
 	return nil
 }
 
-func (s *adminService) ResetUserPassword(ctx context.Context, userID int, newPassword string) error {
+func (s *adminService) ResetUserPassword(
+	ctx context.Context,
+	userID int,
+	newPassword string,
+) error {
 	username, err := s.repo.FetchUsernameByID(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return httperror.NotFound("user not found", err)
@@ -275,7 +305,10 @@ func (s *adminService) DeleteCategory(ctx context.Context, id int) error {
 		log.Println(err)
 		errMsg := err.Error()
 		if strings.Contains(errMsg, "foreign key") || strings.Contains(errMsg, "constraint") {
-			return httperror.BadRequest("cannot delete category: it is used by existing products", err)
+			return httperror.BadRequest(
+				"cannot delete category: it is used by existing products",
+				err,
+			)
 		}
 		return httperror.ServerError("failed to delete category", err)
 	}

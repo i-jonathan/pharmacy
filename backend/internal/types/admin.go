@@ -33,10 +33,10 @@ type RoleWithPermissions struct {
 }
 
 type UserListItem struct {
-	ID        int       `json:"id" db:"id"`
-	Username  string    `json:"username" db:"username"`
-	RoleID    int       `json:"role_id" db:"role_id"`
-	RoleName  string    `json:"role_name" db:"role_name"`
+	ID        int       `json:"id"         db:"id"`
+	Username  string    `json:"username"   db:"username"`
+	RoleID    int       `json:"role_id"    db:"role_id"`
+	RoleName  string    `json:"role_name"  db:"role_name"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
 

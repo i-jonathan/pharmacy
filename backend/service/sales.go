@@ -213,7 +213,10 @@ func (s *saleService) CreateSale(ctx context.Context, saleParams types.Sale) (st
 	return sale.ReceiptNumber, nil
 }
 
-func (s *saleService) FetchSalesHistory(ctx context.Context, filter types.SaleFilter) (types.SaleHistory, error) {
+func (s *saleService) FetchSalesHistory(
+	ctx context.Context,
+	filter types.SaleFilter,
+) (types.SaleHistory, error) {
 	var (
 		totalCount        int
 		responses         []types.SaleResponse
@@ -266,7 +269,10 @@ func (s *saleService) FetchSalesHistory(ctx context.Context, filter types.SaleFi
 		}
 
 		for i := range payments {
-			salesByID[payments[i].SaleID].Payments = append(salesByID[payments[i].SaleID].Payments, payments[i])
+			salesByID[payments[i].SaleID].Payments = append(
+				salesByID[payments[i].SaleID].Payments,
+				payments[i],
+			)
 		}
 
 		// fetch return items (joined with returns table to get sale_id)
@@ -761,7 +767,10 @@ func (s *saleService) ReprintReceipt(
 	}, nil
 }
 
-func (s *saleService) HoldSale(ctx context.Context, holdSaleRequest types.HoldTransactionRequest) error {
+func (s *saleService) HoldSale(
+	ctx context.Context,
+	holdSaleRequest types.HoldTransactionRequest,
+) error {
 	// Validate payload has items
 	// The frontend sends payload as JSON.stringify(...) so RawMessage is a JSON string.
 	// Unwrap it first.
@@ -807,7 +816,9 @@ func (s *saleService) HoldSale(ctx context.Context, holdSaleRequest types.HoldTr
 	return nil
 }
 
-func (s *saleService) FetchHeldSaleTransactions(ctx context.Context) ([]types.HeldTransactionResponse, error) {
+func (s *saleService) FetchHeldSaleTransactions(
+	ctx context.Context,
+) ([]types.HeldTransactionResponse, error) {
 	transactions, err := s.repo.FetchHeldTransactionsByType(ctx, constant.HoldSaleType)
 	if err != nil {
 		log.Println(err)
@@ -883,12 +894,19 @@ func (s *saleService) ReturnItems(ctx context.Context, returnParams types.Return
 
 	for _, r := range returnParams.ReturnItems {
 		if _, exists := validItems[r.SaleItemID]; !exists {
-			return httperror.BadRequest("invalid sale item id passed in", fmt.Errorf("bad sale item id: %d", r.SaleItemID))
+			return httperror.BadRequest(
+				"invalid sale item id passed in",
+				fmt.Errorf("bad sale item id: %d", r.SaleItemID),
+			)
 		}
 		if r.Quantity <= 0 {
 			return httperror.BadRequest(
 				"return quantity must be > 0",
-				fmt.Errorf("invalid return quantity for sale item: %d. quantity: %d", r.SaleItemID, r.Quantity),
+				fmt.Errorf(
+					"invalid return quantity for sale item: %d. quantity: %d",
+					r.SaleItemID,
+					r.Quantity,
+				),
 			)
 		}
 		requestedBySaleItemID[r.SaleItemID] += r.Quantity

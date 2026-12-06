@@ -46,7 +46,11 @@ func (c *adminController) CreatePermission(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := c.adminService.CreatePermission(r.Context(), params.Resource, params.Action); err != nil {
+	if err := c.adminService.CreatePermission(
+		r.Context(),
+		params.Resource,
+		params.Action,
+	); err != nil {
 		var httperr *httperror.HTTPError
 		if errors.As(err, &httperr) {
 			httperr.JSONRespond(w)
@@ -246,7 +250,11 @@ func (c *adminController) ResetUserPassword(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := c.adminService.ResetUserPassword(r.Context(), userID, params.NewPassword); err != nil {
+	if err := c.adminService.ResetUserPassword(
+		r.Context(),
+		userID,
+		params.NewPassword,
+	); err != nil {
 		var httperr *httperror.HTTPError
 		if errors.As(err, &httperr) {
 			httperr.JSONRespond(w)
@@ -256,7 +264,11 @@ func (c *adminController) ResetUserPassword(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	helper.JSONResponse(w, http.StatusOK, map[string]string{"message": "Password reset successfully"})
+	helper.JSONResponse(
+		w,
+		http.StatusOK,
+		map[string]string{"message": "Password reset successfully"},
+	)
 }
 
 // SignOutUser ends every session of a user, on every device.

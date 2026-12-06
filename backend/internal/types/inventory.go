@@ -6,22 +6,22 @@ import (
 )
 
 type ReceivedBatchItem struct {
-	ProductID    int        `db:"product_id" json:"product_id"`
+	ProductID    int        `db:"product_id"   json:"product_id"`
 	ProductName  string     `db:"product_name" json:"product_name"`
 	Manufacturer string     `db:"manufacturer" json:"manufacturer"`
-	Quantity     int        `db:"quantity" json:"quantity"`
-	CostPrice    float64    `db:"cost_price" json:"cost_price"`
-	BatchNo      *string    `db:"batch_no" json:"batch_no"`
-	ExpiryDate   *time.Time `db:"expiry_date" json:"expiry_date"`
+	Quantity     int        `db:"quantity"     json:"quantity"`
+	CostPrice    float64    `db:"cost_price"   json:"cost_price"`
+	BatchNo      *string    `db:"batch_no"     json:"batch_no"`
+	ExpiryDate   *time.Time `db:"expiry_date"  json:"expiry_date"`
 }
 
 type ReceivedBatch struct {
-	ID           int                 `db:"id" json:"id"`
+	ID           int                 `db:"id"            json:"id"`
 	SupplierName string              `db:"supplier_name" json:"supplier_name"`
-	ReceivedBy   string              `db:"received_by" json:"received_by"`
-	Note         *string             `db:"note" json:"note"`
-	CreatedAt    time.Time           `db:"created_at" json:"created_at"`
-	Items        []ReceivedBatchItem `json:"items"`
+	ReceivedBy   string              `db:"received_by"   json:"received_by"`
+	Note         *string             `db:"note"          json:"note"`
+	CreatedAt    time.Time           `db:"created_at"    json:"created_at"`
+	Items        []ReceivedBatchItem `                   json:"items"`
 }
 
 type CreateProductRequest struct {
@@ -79,7 +79,7 @@ type ReceiveItem struct {
 	CostPrice           float64             `json:"cost_price"`
 	SellingPrice        float64             `json:"selling_price"`
 	Quantity            int                 `json:"quantity"`
-	Expiry              time.Time           `json:"expiry" time_format:"2006-01-02"`
+	Expiry              time.Time           `json:"expiry"                 time_format:"2006-01-02"`
 	PriceOptionsChanges []PriceOptionChange `json:"price_options_changes"`
 }
 
@@ -100,37 +100,37 @@ type ReceiveSupplyRequest struct {
 }
 
 type PurchaseOrderItem struct {
-	ID               int    `json:"id" db:"id"`
-	ProductID        *int   `json:"product_id" db:"product_id"`
-	Name             string `json:"name" db:"item_name"`
-	Manufacturer     string `json:"manufacturer" db:"manufacturer"`
-	Note             string `json:"note" db:"note"`
-	Quantity         int    `json:"quantity" db:"quantity"`
+	ID               int    `json:"id"                db:"id"`
+	ProductID        *int   `json:"product_id"        db:"product_id"`
+	Name             string `json:"name"              db:"item_name"`
+	Manufacturer     string `json:"manufacturer"      db:"manufacturer"`
+	Note             string `json:"note"              db:"note"`
+	Quantity         int    `json:"quantity"          db:"quantity"`
 	ReceivedQuantity int    `json:"received_quantity" db:"received_quantity"`
 }
 
 type Supplier struct {
-	ID   int    `json:"id" db:"id"`
+	ID   int    `json:"id"   db:"id"`
 	Name string `json:"name" db:"name"`
 }
 
 type PurchaseOrder struct {
-	ID          int        `json:"id" db:"id"`
-	Supplier    string     `json:"supplier" db:"supplier_name"`
-	SupplierID  *int       `json:"supplier_id" db:"supplier_id"`
-	Status      string     `json:"status" db:"status"`
-	Note        string     `json:"note" db:"note"`
+	ID          int        `json:"id"            db:"id"`
+	Supplier    string     `json:"supplier"      db:"supplier_name"`
+	SupplierID  *int       `json:"supplier_id"   db:"supplier_id"`
+	Status      string     `json:"status"        db:"status"`
+	Note        string     `json:"note"          db:"note"`
 	CreatedByID *int       `json:"created_by_id" db:"created_by_id"`
-	CreatedBy   string     `json:"created_by" db:"created_by"`
-	ApprovedBy  string     `json:"approved_by" db:"approved_by"`
-	ApprovedAt  *time.Time `json:"approved_at" db:"approved_at"`
+	CreatedBy   string     `json:"created_by"    db:"created_by"`
+	ApprovedBy  string     `json:"approved_by"   db:"approved_by"`
+	ApprovedAt  *time.Time `json:"approved_at"   db:"approved_at"`
 	// Version changes on every material change; edits must send the version they loaded.
 	Version int `json:"version" db:"version"`
 	// SourceOrderID is the order whose outstanding items were moved onto this one, and
 	// MovedToID the order that took over this one's outstanding items.
-	SourceOrderID *int                `json:"source_purchase_order_id" db:"source_purchase_order_id"`
+	SourceOrderID *int                `json:"source_purchase_order_id"   db:"source_purchase_order_id"`
 	MovedToID     *int                `json:"moved_to_purchase_order_id" db:"moved_to_id"`
-	CreatedAt     time.Time           `json:"created_at" db:"created_at"`
+	CreatedAt     time.Time           `json:"created_at"                 db:"created_at"`
 	Items         []PurchaseOrderItem `json:"items"`
 }
 
@@ -189,12 +189,12 @@ type AuditEntry struct {
 
 // AuditRecord is a stored audit entry with the actor's name resolved.
 type AuditRecord struct {
-	ID         int             `json:"id" db:"id"`
+	ID         int             `json:"id"          db:"id"`
 	OccurredAt time.Time       `json:"occurred_at" db:"occurred_at"`
-	Actor      string          `json:"actor" db:"actor"`
-	Action     string          `json:"action" db:"action"`
-	Reason     string          `json:"reason" db:"reason"`
-	Details    json.RawMessage `json:"details" db:"details"`
+	Actor      string          `json:"actor"       db:"actor"`
+	Action     string          `json:"action"      db:"action"`
+	Reason     string          `json:"reason"      db:"reason"`
+	Details    json.RawMessage `json:"details"     db:"details"`
 }
 
 // PurchaseOrderRequest creates a purchase order (ID 0) or edits an open or partial one.

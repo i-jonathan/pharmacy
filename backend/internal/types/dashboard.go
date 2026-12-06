@@ -3,9 +3,9 @@ package types
 import "time"
 
 type DashboardResponse struct {
-	KPI               KPIResponse            `json:"kpi"`
-	SalesTrend        []SalesTrendData       `json:"sales_trend"`
-	CategorySales     []CategorySalesData    `json:"category_sales"`
+	KPI                KPIResponse             `json:"kpi"`
+	SalesTrend         []SalesTrendData        `json:"sales_trend"`
+	CategorySales      []CategorySalesData     `json:"category_sales"`
 	TopSellingProducts []TopSellingProductData `json:"top_selling_products"`
 	ExpiringItems      []ExpiringItemData      `json:"expiring_items"`
 	ExpiryByCategory   []ExpiryByCategoryData  `json:"expiry_by_category"`

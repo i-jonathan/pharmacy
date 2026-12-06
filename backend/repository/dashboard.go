@@ -119,7 +119,10 @@ func (r *repo) GetLowStockItems(ctx context.Context) ([]model.LowStockItem, erro
 	return lowStockItems, nil
 }
 
-func (r *repo) GetSalesByCategory(ctx context.Context, startDate, endDate time.Time) ([]model.SalesByCategory, error) {
+func (r *repo) GetSalesByCategory(
+	ctx context.Context,
+	startDate, endDate time.Time,
+) ([]model.SalesByCategory, error) {
 	query := `
 		SELECT
 			c.name as category,
@@ -142,7 +145,10 @@ func (r *repo) GetSalesByCategory(ctx context.Context, startDate, endDate time.T
 	return salesByCategory, nil
 }
 
-func (r *repo) GetExpiringItems(ctx context.Context, startDate, endDate time.Time) ([]model.ExpiringItem, error) {
+func (r *repo) GetExpiringItems(
+	ctx context.Context,
+	startDate, endDate time.Time,
+) ([]model.ExpiringItem, error) {
 	query := `
 		SELECT
 			p.id as product_id,
@@ -168,7 +174,10 @@ func (r *repo) GetExpiringItems(ctx context.Context, startDate, endDate time.Tim
 	return expiringItems, nil
 }
 
-func (r *repo) GetExpiringItemsByCategory(ctx context.Context, startDate, endDate time.Time) ([]model.ExpiryByCategory, error) {
+func (r *repo) GetExpiringItemsByCategory(
+	ctx context.Context,
+	startDate, endDate time.Time,
+) ([]model.ExpiryByCategory, error) {
 	query := `
 		SELECT
 			c.name as category,
@@ -194,7 +203,11 @@ func (r *repo) GetExpiringItemsByCategory(ctx context.Context, startDate, endDat
 	return items, nil
 }
 
-func (r *repo) GetTopSellingProducts(ctx context.Context, startDate, endDate time.Time, limit int) ([]model.TopSellingProduct, error) {
+func (r *repo) GetTopSellingProducts(
+	ctx context.Context,
+	startDate, endDate time.Time,
+	limit int,
+) ([]model.TopSellingProduct, error) {
 	query := `
 		SELECT
 			p.name as product_name,
@@ -220,7 +233,10 @@ func (r *repo) GetTopSellingProducts(ctx context.Context, startDate, endDate tim
 	return products, nil
 }
 
-func (r *repo) GetTopSellingProductsAllTime(ctx context.Context, limit int) ([]model.TopSellingProduct, error) {
+func (r *repo) GetTopSellingProductsAllTime(
+	ctx context.Context,
+	limit int,
+) ([]model.TopSellingProduct, error) {
 	query := `
 		SELECT
 			p.name as product_name,
@@ -245,7 +261,10 @@ func (r *repo) GetTopSellingProductsAllTime(ctx context.Context, limit int) ([]m
 	return products, nil
 }
 
-func (r *repo) GetSalesByTime(ctx context.Context, startTime, endTime time.Time) ([]model.Sale, error) {
+func (r *repo) GetSalesByTime(
+	ctx context.Context,
+	startTime, endTime time.Time,
+) ([]model.Sale, error) {
 	query := `
 		SELECT id, receipt_number, cashier_id, subtotal, discount, total, status, created_at
 		FROM sales
@@ -262,7 +281,11 @@ func (r *repo) GetSalesByTime(ctx context.Context, startTime, endTime time.Time)
 	return sales, nil
 }
 
-func (r *repo) GetRecentSales(ctx context.Context, startDate, endDate time.Time, limit int) ([]model.RecentTransaction, error) {
+func (r *repo) GetRecentSales(
+	ctx context.Context,
+	startDate, endDate time.Time,
+	limit int,
+) ([]model.RecentTransaction, error) {
 	query := `
 		SELECT s.id, s.receipt_number, s.total, COUNT(si.id) as item_count, s.status, s.created_at
 		FROM sales s

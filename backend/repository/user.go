@@ -22,7 +22,11 @@ func (r *repo) FetchUserWithPassword(ctx context.Context, username string) (mode
 	return user, nil
 }
 
-func (r *repo) BulkFetchUserByIDTx(ctx context.Context, tx *sqlx.Tx, userIDs []int) ([]model.User, error) {
+func (r *repo) BulkFetchUserByIDTx(
+	ctx context.Context,
+	tx *sqlx.Tx,
+	userIDs []int,
+) ([]model.User, error) {
 	var users []model.User
 
 	err := tx.SelectContext(ctx, &users, bulkFetchUserByIDQuery, pq.Array(userIDs))
