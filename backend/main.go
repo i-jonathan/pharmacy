@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"pharmacy/adapter/websocket"
 	"pharmacy/config"
 	"pharmacy/httperror"
+	"pharmacy/internal/backup"
 	"pharmacy/internal/constant"
 	"pharmacy/repository"
 	"pharmacy/service"
@@ -45,6 +47,9 @@ func main() {
 	_ = config.Conf
 	if len(os.Args) > 1 && os.Args[1] == "create-admin" {
 		os.Exit(runCreateAdmin(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "decrypt-backup" {
+		os.Exit(runDecryptBackup(os.Args[2:]))
 	}
 
 	file, err := os.OpenFile("app.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
@@ -112,8 +117,28 @@ func main() {
 	stockTakingRouter := router.InitStockTakingRouter(stockTakingService, tmpl, wsHub)
 	r.Handle("/stock-taking/", auth(stockTakingRouter))
 
+	// Daily backups (T-026): made by the server itself, since the shop's machine is often off at
+	// night and offline. See docs/backups.md.
+	backupDir := config.Conf.BackupDir
+	if backupDir == "" {
+		backupDir = service.DefaultBackupDir()
+	}
+	backupService := service.NewBackupService(store, service.BackupConfig{
+		Enabled:  config.Conf.BackupEnabled,
+		Dir:      backupDir,
+		CopyDir:  config.Conf.BackupCopyDir,
+		Password: config.Conf.BackupPassword,
+		KeepDays: config.Conf.BackupKeepDays,
+		PgBinDir: config.Conf.PgBinDir,
+		Conn: backup.Conn{
+			Host: config.Conf.DBHost, Port: config.Conf.DBPort, User: config.Conf.DBUser,
+			Password: config.Conf.DBPass, Name: config.Conf.DBName,
+		},
+	})
+	backupService.Start(context.Background())
+
 	adminService := service.NewAdminService(store, accessService)
-	adminRouter := router.InitAdminRouter(adminService, tmpl)
+	adminRouter := router.InitAdminRouter(adminService, backupService, tmpl)
 	r.Handle("/admin/", auth(
 		middleware.RequirePermissions(
 			constant.RequireAllPermissions, constant.AdminAccessPermissionKey,

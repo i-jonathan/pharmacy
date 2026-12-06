@@ -8,7 +8,9 @@ import (
 	"pharmacy/service"
 )
 
-func InitAdminRouter(svc service.AdminService, tmpl *template.Template) http.Handler {
+func InitAdminRouter(
+	svc service.AdminService, backups service.BackupService, tmpl *template.Template,
+) http.Handler {
 	ctrl := controller.NewAdminController(svc)
 
 	mux := http.NewServeMux()
@@ -33,6 +35,13 @@ func InitAdminRouter(svc service.AdminService, tmpl *template.Template) http.Han
 	mux.HandleFunc("POST /api/categories", ctrl.CreateCategory)
 	mux.HandleFunc("PUT /api/categories/{id}", ctrl.UpdateCategory)
 	mux.HandleFunc("DELETE /api/categories/{id}", ctrl.DeleteCategory)
+
+	if backups != nil {
+		backupCtrl := controller.NewBackupController(backups)
+		mux.HandleFunc("GET /api/backups", backupCtrl.Status)
+		mux.HandleFunc("GET /api/backups/warning", backupCtrl.Warning)
+		mux.HandleFunc("POST /api/backups", backupCtrl.RunNow)
+	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		httperror.NotFound("Admin Page Not Found", nil).Render(w, tmpl)
