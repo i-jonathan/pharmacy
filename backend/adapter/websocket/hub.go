@@ -3,6 +3,7 @@ package websocket
 import (
 	"log"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -67,7 +68,8 @@ func (h *Hub) Run() {
 			h.mutex.Unlock()
 
 		case message := <-h.broadcast:
-			h.mutex.RLock()
+			// The write lock: a full client is deleted here, beside CloseAll's reads.
+			h.mutex.Lock()
 			for client := range h.clients {
 				// Send message only to clients interested in this stock taking
 				if message.StockTakingID == 0 || client.stockTakingID == message.StockTakingID {
@@ -79,9 +81,33 @@ func (h *Hub) Run() {
 					}
 				}
 			}
-			h.mutex.RUnlock()
+			h.mutex.Unlock()
 		}
 	}
+}
+
+// CloseAll tells every socket the server is going away and closes it; the server calls it once
+// http.Server.Shutdown (which leaves hijacked connections alone) has returned. The dashboards
+// reconnect with back-off.
+func (h *Hub) CloseAll() {
+	h.mutex.RLock()
+	conns := make([]*websocket.Conn, 0, len(h.clients))
+	for client := range h.clients {
+		conns = append(conns, client.conn)
+	}
+	h.mutex.RUnlock()
+	closing := websocket.FormatCloseMessage(websocket.CloseGoingAway, "server restarting")
+	for _, conn := range conns {
+		// WriteControl and Close are safe beside the pumps' reads and writes.
+		conn.WriteControl(websocket.CloseMessage, closing, time.Now().Add(time.Second))
+		conn.Close()
+	}
+}
+
+func (h *Hub) clientCount() int {
+	h.mutex.RLock()
+	defer h.mutex.RUnlock()
+	return len(h.clients)
 }
 
 // BroadcastStockItemUpdate broadcasts a stock item update to relevant clients

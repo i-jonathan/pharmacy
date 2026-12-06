@@ -8,8 +8,10 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"pharmacy/adapter/http/middleware"
 	"pharmacy/adapter/http/router"
 	"pharmacy/adapter/websocket"
@@ -20,6 +22,8 @@ import (
 	"pharmacy/repository"
 	"pharmacy/service"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -51,13 +55,26 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "decrypt-backup" {
 		os.Exit(runDecryptBackup(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(runHealthcheck(healthcheckURL(config.Conf.Port)))
+	}
+	os.Exit(run())
+}
+
+// run serves until a stop signal (Ctrl+C, or SIGTERM from docker stop or a service manager),
+// then shuts down gracefully (T-027) and returns the exit code.
+func run() int {
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	// Once stopping, a second Ctrl+C ends the process at once instead of waiting.
+	context.AfterFunc(ctx, stopSignals)
 
 	file, err := os.OpenFile("app.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 
 	if err != nil {
 		log.Fatalf("failed to open log file: %v", err)
 	}
-	defer file.Close()
+	// Left open: a backup Stop gave up on may still log after run returns; exit closes it.
 
 	log.SetOutput(file)
 
@@ -135,7 +152,7 @@ func main() {
 			Password: config.Conf.DBPass, Name: config.Conf.DBName,
 		},
 	})
-	backupService.Start(context.Background())
+	backupService.Start(ctx)
 
 	adminService := service.NewAdminService(store, accessService)
 	adminRouter := router.InitAdminRouter(adminService, backupService, tmpl)
@@ -166,21 +183,54 @@ func main() {
 	// Apply middleware to main router
 	mainHandler := middlewareStack(r)
 
+	// /healthz and /readyz (T-027) skip the stack too: no session or CSRF, and not logged.
+	draining := new(atomic.Bool)
+	healthRouter := router.HealthHandler(store.Data, draining)
+
 	// Combine main router (with middleware) and WebSocket router (with its own session check)
 	finalHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ws" {
+		switch r.URL.Path {
+		case "/ws":
 			wsRouter.ServeHTTP(w, r)
-		} else {
+		case "/healthz", "/readyz":
+			healthRouter.ServeHTTP(w, r)
+		default:
 			mainHandler.ServeHTTP(w, r)
 		}
 	})
 
-	server := http.Server{
-		Addr:    "0.0.0.0:" + config.Conf.Port,
-		Handler: finalHandler,
+	server := &http.Server{
+		Handler:           finalHandler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+	ln, err := net.Listen("tcp", "0.0.0.0:"+config.Conf.Port)
+	if err != nil {
+		log.Printf("listening on port %s: %v", config.Conf.Port, err)
+		return 1
 	}
 	log.Println("Listening on port " + config.Conf.Port + "...")
-	log.Fatal(server.ListenAndServe())
+	code := 0
+	if err := serve(ctx, server, ln, shutdownGrace, draining); err != nil {
+		log.Println("server:", err)
+		code = 1
+	}
+
+	// Not a RegisterOnShutdown hook: Shutdown doesn't wait for those, so the process could exit
+	// before the close frames are sent.
+	wsHub.CloseAll()
+	backupStop, cancel := context.WithTimeout(context.Background(), backupStopGrace)
+	defer cancel()
+	if err := backupService.Stop(backupStop); err != nil {
+		log.Println("backup: not stopped in time:", err)
+	}
+	if err := store.Data.Close(); err != nil {
+		log.Println("closing the database:", err)
+	}
+	log.Println("Stopped.")
+	return code
 }
 
 func parseTemplates() {
