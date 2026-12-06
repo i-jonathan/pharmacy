@@ -117,7 +117,7 @@ a minute.
 
 - `GET /healthz` answers 200 `{"status":"ok"}` while the server runs; it never asks the database.
   `GET /readyz` also pings the database (2 s) and answers 503 `{"status":"unavailable"}` when it
-  can't reach it or the server is stopping. Neither needs a sign-in, says why it failed (that goes
+  can't reach it. Once stopping, the server takes no new connections, so a pinger sees it as down. Neither needs a sign-in, says why it failed (that goes
   to `app.log`), or is written to the log. Point an uptime pinger at `/readyz` through the proxy.
 - The Docker image checks `/healthz` every 30 seconds (`/main healthcheck`, on the server's own
   port), so `docker ps` shows the server as healthy or unhealthy. Nothing restarts it on that.

@@ -140,3 +140,16 @@ monitoring & metrics.
   never started; `WORKDIR /app`. Checked by building the image: healthy, `docker stop` exits 0.
 - `RegisterOnShutdown` hooks aren't waited for, so `CloseAll` is called directly after `serve`.
 - `app.log` is left open so late lines aren't lost; Sources list in deployment.md kept as one list.
+
+## Second review (2026-12-07)
+- Fixed: a stop during the encrypted copy saved the run as OK with a failed copy, so nothing
+  retried it that day; it is now saved as stopped (`stoppedResult`, test added). A cut catch-up
+  is noted as "the server stopped first".
+- Fixed: `/readyz` can't be seen answering 503 while stopping (`Shutdown` closes the listener at
+  once); the docs and comment now say so instead of adding a delay to every stop.
+- Fixed: `CloseAll` closes sockets concurrently under one 1 s deadline.
+- Fixed (pre-existing): the server listens before the backup start-up marks unfinished runs, so a
+  second copy with the port taken exits without touching the running one's backup.
+- Left, pre-existing: live-count broadcasts dropped when the hub is busy (unbuffered channel,
+  non-blocking send); proposed as a card. `app.log` inside the container is lost on recreate;
+  noted for T-163 (logs to stdout).

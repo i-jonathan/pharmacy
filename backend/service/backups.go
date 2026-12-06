@@ -204,9 +204,8 @@ func (s *backupService) work(ctx context.Context, id int64) {
 	result := s.make(work)
 	// Stopped, by Stop or by the end of the caller's context (the schedule's, at a stop signal);
 	// backupTimeout running out is a hung dump, a real failure.
-	stopped := s.stopped.Err() != nil || ctx.Err() != nil
-	if result.Status == types.BackupStatusFailed && stopped {
-		result = types.BackupResult{Status: types.BackupStatusFailed, Error: interruptedRun}
+	if s.stopped.Err() != nil || ctx.Err() != nil {
+		result = stoppedResult(result)
 	}
 	if result.Status == types.BackupStatusFailed {
 		log.Printf("backup %d failed: %s", id, result.Error)
@@ -216,6 +215,21 @@ func (s *backupService) work(ctx context.Context, id int64) {
 	s.busyMu.Lock()
 	s.attemptFinished = true
 	s.busyMu.Unlock()
+}
+
+// stoppedResult is how a backup the stop cut short is saved. One stopped before it was made, or
+// while it was being copied, is saved as stopped (interruptedRun), so the schedule makes it again
+// after start-up: a good run with a failed copy would leave today's backup on this computer only
+// until tomorrow. A catch-up of older copies cut short is noted as such; the next one retries it.
+func stoppedResult(result types.BackupResult) types.BackupResult {
+	switch {
+	case result.Status == types.BackupStatusFailed,
+		result.CopyStatus == types.BackupCopyFailed:
+		return types.BackupResult{Status: types.BackupStatusFailed, Error: interruptedRun}
+	case result.CopyError != "":
+		result.CopyError = "older backups not copied: the server stopped first"
+	}
+	return result
 }
 
 // release ends a backup started by start: no longer busy, Stop's wait is over, and another may

@@ -97,11 +97,19 @@ func (h *Hub) CloseAll() {
 	}
 	h.mutex.RUnlock()
 	closing := websocket.FormatCloseMessage(websocket.CloseGoingAway, "server restarting")
+	// All at once, so a few stuck tablets cost the stop one second, not one each.
+	deadline := time.Now().Add(time.Second)
+	var wg sync.WaitGroup
 	for _, conn := range conns {
-		// WriteControl and Close are safe beside the pumps' reads and writes.
-		conn.WriteControl(websocket.CloseMessage, closing, time.Now().Add(time.Second))
-		conn.Close()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// WriteControl and Close are safe beside the pumps' reads and writes.
+			conn.WriteControl(websocket.CloseMessage, closing, deadline)
+			conn.Close()
+		}()
 	}
+	wg.Wait()
 }
 
 func (h *Hub) clientCount() int {

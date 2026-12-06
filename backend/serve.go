@@ -26,7 +26,8 @@ const (
 )
 
 // serve serves srv on ln until ctx ends (a stop signal), then shuts down gracefully: it marks
-// the server draining (so /readyz answers 503), stops accepting connections and waits up to grace
+// the server draining (a /readyz already on its way answers 503; new connections are refused
+// from here on), stops accepting connections and waits up to grace
 // for the requests in flight, such as a sale being saved, to finish. A failure to serve returns
 // at once. A request cut off at the end of grace is reported as an error.
 func serve(

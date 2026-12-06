@@ -116,7 +116,9 @@ type pgFake struct {
 	block    chan struct{} // when set, pg_dump waits on it
 	// untilCancelled makes pg_dump run until its context ends, as a long dump killed by it would.
 	untilCancelled chan struct{}
-	dumpedBy       string
+	// copyUntilCancelled does the same for the read-back of the encrypted copy.
+	copyUntilCancelled chan struct{}
+	dumpedBy           string
 }
 
 func (p *pgFake) Run(ctx context.Context, cmd backup.Command) error {
@@ -146,6 +148,11 @@ func (p *pgFake) Run(ctx context.Context, cmd backup.Command) error {
 		return os.WriteFile(out, []byte("PGDMP dump"), 0o600)
 	case "pg_restore":
 		if cmd.Stdin != nil {
+			if p.copyUntilCancelled != nil {
+				close(p.copyUntilCancelled)
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			_, err := io.Copy(io.Discard, cmd.Stdin)
 			return err
 		}
@@ -762,6 +769,27 @@ func TestScheduledBackupCutByItsContextIsRecordedAsStopped(t *testing.T) {
 	<-pg.untilCancelled
 	cancel()
 	if err := <-scheduled; err != nil {
+		t.Fatal(err)
+	}
+	if res := repo.result(t, 1); res.Status != types.BackupStatusFailed ||
+		res.Error != interruptedRun {
+		t.Fatalf("expected the run recorded as stopped, got %+v", res)
+	}
+}
+
+// A stop while today's backup is being copied must not leave it saved as a good backup with a
+// failed copy: nothing would retry the copy until tomorrow. It is recorded as stopped, so the
+// schedule makes it again after start-up.
+func TestStopDuringTheCopyIsRecordedAsStopped(t *testing.T) {
+	s, repo, pg := newBackupTestService(t, BackupConfig{CopyDir: t.TempDir(), Password: "pw"})
+	pg.copyUntilCancelled = make(chan struct{})
+	if _, err := s.RunNow(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	<-pg.copyUntilCancelled
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if res := repo.result(t, 1); res.Status != types.BackupStatusFailed ||
