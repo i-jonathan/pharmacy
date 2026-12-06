@@ -64,6 +64,7 @@ const (
 
 	AuditEntityStockAdjustment = "stock_adjustment"
 	AuditEntityStockFlag       = "stock_flag"
+	AuditEntityProduct         = "product"
 )
 
 const (
