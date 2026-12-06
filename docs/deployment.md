@@ -113,11 +113,32 @@ a minute.
 - After deploying, press **Back up now** once and check it says *Copied*, then do the "check a
   backup" restore. Setup, warnings and restoring: [backups.md](backups.md).
 
+## Health checks and stopping
+
+- `GET /healthz` answers 200 `{"status":"ok"}` while the server runs; it never asks the database.
+  `GET /readyz` also pings the database (2 s) and answers 503 `{"status":"unavailable"}` when it
+  can't reach it or the server is stopping. Neither needs a sign-in, says why it failed (that goes
+  to `app.log`), or is written to the log. Point an uptime pinger at `/readyz` through the proxy.
+- The Docker image checks `/healthz` every 30 seconds (`/main healthcheck`, on the server's own
+  port), so `docker ps` shows the server as healthy or unhealthy. Nothing restarts it on that.
+- **Stopping** (Ctrl+C, `docker compose stop`, or a service manager's stop) is graceful: the server
+  stops taking connections, lets requests in progress (a sale being saved) finish for up to
+  20 seconds, tells open stock-taking pages it is restarting (they reconnect), stops a running
+  backup and records it as failed ("The server stopped before this backup finished."; the next
+  one is made about 10 minutes after start-up), then exits. A second Ctrl+C exits at once.
+- **Required:** whatever stops the server must give it at least 25 seconds before killing it.
+  `compose.yml` sets `stop_grace_period: 30s` (Docker's default is 10). On Windows, run it under a
+  service manager that sends Ctrl+C first. NSSM does, but waits only 1.5 seconds by default before
+  it moves on and finally kills the process; raise that wait with
+  `nssm set <service> AppStopMethodConsole 30000`.
+- Timeouts: a client gets 10 s to send its headers and 30 s for the whole request; a response may
+  take up to 2 minutes; an idle connection is closed after 2 minutes. The `/ws` socket is not
+  subject to them.
+
 ## Known gaps
 
 - Sign-out removes the cookie from the browser, but a copy of it keeps working until 03:00
   (T-023). Sign-out is a plain link, so another site can sign a user out (T-153). Sign-in has no rate limit yet (T-150), and there are no security headers (T-151).
-- No health-check endpoint or graceful shutdown yet (T-027).
 
 ## Sources
 
@@ -125,3 +146,7 @@ a minute.
   headers, and the 60-second idle close and `proxy_read_timeout`.
 - [nginx: proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html): default
   `proxy_set_header Host $proxy_host`, `proxy_read_timeout` 60s, `proxy_http_version` 1.1 from 1.29.7.
+- [NSSM usage](https://nssm.cc/usage): a stop sends Ctrl+C first, then WM_CLOSE, WM_QUIT and
+  TerminateProcess, waiting 1500 ms after each by default (`AppStopMethodConsole` and the others).
+- [Go `http.Server.Shutdown`](https://pkg.go.dev/net/http#Server.Shutdown): closes listeners, waits
+  for active connections, leaves hijacked ones (WebSockets) to the caller.

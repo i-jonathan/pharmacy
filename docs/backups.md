@@ -32,8 +32,9 @@ shop's computer: how to set it up, how to tell it is working, and how to get the
 - **A wrong clock:** backups dated after now (the clock was ahead, then corrected) are left out of
   the schedule, so backups carry on once a day as usual. Backups says to check the computer's date
   and time only while today has no good backup and none is on its way.
-- **After a restart:** a backup the stop cut short doesn't delay the next one: it starts about 10
-  minutes after the server. The hour's wait before retrying counts only backups this server
+- **After a restart:** stopping the server stops a backup in progress and records it as failed
+  ("The server stopped before this backup finished."); its partial file is removed. It doesn't
+  delay the next one: that starts about 10 minutes after the server. The hour's wait before retrying counts only backups this server
   started. A backup that fails after today's good one shows amber (today is backed up, and the
   next one is tomorrow's), unless today's backup wasn't copied, which stays red.
 - **Clearing old ones:** backups older than `BACKUP_KEEP_DAYS` (14 by default) are deleted from both

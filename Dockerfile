@@ -24,10 +24,15 @@ RUN apk add --no-cache postgresql18-client tzdata \
     && chown -R appuser:appuser /app /backups \
     && chmod 700 /backups
 
-WORKDIR /
+# The server writes app.log in its working folder, which appuser must own.
+WORKDIR /app
 
 COPY --from=builder /app/main /main
 
 USER appuser
+
+# T-027: the server answers /healthz on its own port; `docker ps` shows healthy or unhealthy.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["/main", "healthcheck"]
 
 ENTRYPOINT ["/main"]
