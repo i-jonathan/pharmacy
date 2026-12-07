@@ -48,8 +48,8 @@ the one that is encrypted.
 
 ## Setting it up
 
-Settings live in `backend/config/.env`, which is built into the program: after changing one, rebuild
-(`make assets`, then build) and restart the server.
+Settings are read when the server starts, from the environment or the `.env` file beside the program
+(see [deployment.md](deployment.md#settings)): after changing one, restart the server.
 
 | Setting | What it is | Default |
 |---|---|---|
@@ -149,7 +149,7 @@ The copy (`.dump.age`) must be decrypted with the backup password. Either tool w
 
 - **age**, the standard tool the copy is made with. Install it with `winget install --id
   FiloSottile.age` (or from https://github.com/FiloSottile/age/releases).
-- **The pharmacy program itself:** `pharmacy decrypt-backup`. It tries the password built into it,
+- **The pharmacy program itself:** `pharmacy decrypt-backup`. It tries `BACKUP_PASSWORD` from the settings,
   and asks for one when that doesn't open the copy (a copy made before the password changed).
 
 Straight into a new database, in one line (Command Prompt):

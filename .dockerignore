@@ -1,0 +1,7 @@
+# Settings are read when the server starts (T-028), never built into the image: keep every .env
+# (secrets) out of the build. Also local backups (real data), logs and what the build never uses.
+**/.env
+backend/backups/
+**/*.log
+.git
+**/node_modules

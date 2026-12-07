@@ -31,7 +31,7 @@ Older entries can stay; only the newest one is shown. Changing the newest entry'
 Pictures are real screens of the app running on made-up data, light mode, 1100×700, one per slide.
 
 1. A throwaway Postgres on a spare port, with the user, password and database name that the
-   embedded `backend/config/.env` expects:
+   dev settings file `backend/config/.env` names:
 
    ```sh
    set -a; . backend/config/.env; set +a

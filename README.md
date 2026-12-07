@@ -198,9 +198,10 @@ Seeded by migrations: `stock:view`, `stock:complete` and `inventory:edit` go to 
 # 1. Clone and enter the project
 git clone <repo-url> && cd pharmacy
 
-# 2. Create the env files (there is no .env.example)
-#    - backend/config/.env is embedded into the Go binary at build time
-#      (rebuild/restart after changing it)
+# 2. Create the env files
+#    - backend/config/.env holds the server's settings, read when it starts
+#      (copy backend/config/.env.example; restart after changing it;
+#      see docs/deployment.md#settings)
 #    - backend/.env is read by docker compose for the Postgres container
 #    Keys: POSTGRES_USER, POSTGRES_DB, POSTGRES_PASSWORD, DB_HOST, DB_PORT,
 #    CSRF_KEY, SESSION_SECRET

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"pharmacy/config"
 	"pharmacy/httperror"
 	"pharmacy/internal/types"
 	"pharmacy/repository"
@@ -56,6 +57,12 @@ func runCreateAdmin(args []string) int {
 			return 0
 		}
 		return 2
+	}
+
+	// Before any prompt: a missing setting should be named, not end as a connection error.
+	if err := config.Conf.ValidateDatabase(loadedSettingsFiles); err != nil {
+		fmt.Fprintf(os.Stderr, "create-admin: settings: %v\n", err)
+		return 1
 	}
 
 	name := strings.TrimSpace(flags.Lookup("username").Value.String())

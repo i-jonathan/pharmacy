@@ -15,8 +15,16 @@ services:
     # A stop lets requests in flight finish (up to 20 s) and a running backup record its end
     # (up to 5 s) before Docker kills the server; Docker's default is 10 s (T-027).
     stop_grace_period: 30s
-    env_file: ./backend/.env
+    # Settings are read when the server starts, not built into the image (T-028): the server's
+    # own file, then the file the data service was created from, which wins (later wins) so the
+    # database user and password always match the database. Values under environment win over
+    # both.
+    env_file:
+      - ./backend/config/.env
+      - ./backend/.env
     environment:
+      # The database is the data service, not this container's localhost.
+      DB_HOST: data
       # The shop's time zone: the daily backup's day and file names follow it (T-026).
       TZ: Africa/Lagos
     ports:

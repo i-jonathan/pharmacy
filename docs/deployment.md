@@ -4,8 +4,51 @@ How to run the server for a shop, beyond the local setup in the [README](../READ
 Each item is marked **Required** (the app breaks without it) or **Advised**.
 
 The server listens on plain HTTP on port 8000 (`0.0.0.0:8000`; see `compose.yml`). It has no TLS of its
-own, so HTTPS comes from a reverse proxy in front of it. Its settings come from `backend/config/.env`,
-which is embedded in the binary at build time, so a settings change means a rebuild.
+own, so HTTPS comes from a reverse proxy in front of it. Its settings are read when it starts (see
+[Settings](#settings)), so a settings change means a restart, not a rebuild.
+
+## Settings
+
+The server reads its settings when it starts; none are built into the program, so one build (or
+one Docker image) serves every shop. `backend/config/.env.example` lists every setting.
+
+- **Where they come from:** environment variables first (an empty one counts as unset). Settings
+  files fill in what they leave unset: only the file named by `PHARMACY_ENV_FILE` when it is set;
+  otherwise `.env` beside the program (e.g. `C:\Pharmacy\.env` next to `C:\Pharmacy\pharmacy.exe`)
+  and then `config/.env` in the working folder (`go run .` from `backend/`), the first file
+  winning for each setting. `app.log` records which files were read, never the values.
+- **Quoting:** a value with a `$`, a space or a `#` goes in single quotes
+  (`POSTGRES_PASSWORD='pa$s #1'`): unquoted or in double quotes, `$name` is replaced by another
+  setting's value and ` #` starts a comment. Windows paths go without double quotes
+  ([backups.md](backups.md#setting-it-up)).
+- **Required:** `POSTGRES_USER`, `POSTGRES_DB` and `SESSION_SECRET` (at least 32 characters; make
+  one with `openssl rand -base64 33`). Without them the server refuses to start and says, on the
+  console and in `app.log`, which are missing and which file it read. Changing `SESSION_SECRET`
+  signs everyone out.
+- **Secrets as files:** `SESSION_SECRET`, `CSRF_KEY`, `POSTGRES_PASSWORD` and `BACKUP_PASSWORD`
+  can instead be read from a file named by `<NAME>_FILE` (Docker and Kubernetes secrets), without
+  its final line break. The environment still wins: a `<NAME>_FILE` in the environment beats a
+  `<NAME>` in the settings file, and otherwise the first file giving either form decides.
+  Setting both in the same place is refused. Secrets read from a file (either kind) are not put
+  in the environment, so `pg_dump` and `pg_restore` don't inherit them. A relative `_FILE` path in
+  a settings file is read beside that file (a Windows service starts in `C:\Windows\System32`);
+  give `PHARMACY_ENV_FILE` as a full path for the same reason.
+- **A settings file with a mistake** (an unclosed quote, a bad name) stops start-up with the
+  file's name only: the details could show a password. Any settings error that stops the server
+  is written to `app.log` too, as a service has no console. A UTF-8 byte order mark (Windows
+  PowerShell 5, older Notepad) is fine.
+- **Protect the file:** it holds the database password and the cookie and backup secrets. On
+  Windows, let only the account the service runs as (and administrators) read it; elsewhere
+  `chmod 600`.
+- **Docker:** `compose.yml` passes `backend/config/.env` and then `backend/.env` (the file the
+  database was created from, so it wins for `POSTGRES_*`) to the server, and sets `DB_HOST: data`.
+  `.dockerignore` keeps every `.env` out of the image.
+- **Upgrading from a build with settings built in (before T-028):** before starting the new
+  version, copy the `backend/config/.env` it was built from to `.env` beside the program, with
+  the same values. Keep `SESSION_SECRET` (or everyone is signed out) and `BACKUP_PASSWORD` (or
+  `decrypt-backup` asks for the old one to open older copies). A `SESSION_SECRET` under 32
+  characters is now refused: replace it (everyone signs in again once), ideally after closing
+  time.
 
 ## Before building
 
@@ -104,7 +147,7 @@ a minute.
 
 ## Backups
 
-- **Advised:** set `BACKUP_COPY_DIR` and `BACKUP_PASSWORD` in `backend/config/.env` before building,
+- **Advised:** set `BACKUP_COPY_DIR` and `BACKUP_PASSWORD` in the settings, then restart,
   so each daily backup is also copied, encrypted, off the machine's own disk. Without them backups
   are made but stay on this computer, and Administration → Backups warns about it.
 - **Required for backups:** the PostgreSQL command-line tools (`pg_dump`, `pg_restore`) at least

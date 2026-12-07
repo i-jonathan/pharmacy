@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"pharmacy/config"
 
@@ -15,12 +14,7 @@ type repo struct {
 }
 
 func InitStore() (*repo, error) {
-	c := config.Conf
-	dsn := fmt.Sprintf(
-		"postgres://%s:%s@%s:%s/%s?sslmode=disable",
-		c.DBUser, c.DBPass, c.DBHost, c.DBPort, c.DBName,
-	)
-	db, err := sqlx.Connect("pgx", dsn)
+	db, err := sqlx.Connect("pgx", config.Conf.DatabaseURL())
 	if err != nil {
 		return nil, err
 	}
