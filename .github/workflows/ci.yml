@@ -86,13 +86,6 @@ jobs:
           name: dist
           path: backend/template/static/dist
 
-      # config.go embeds .env, which is not in git. The session and CSRF tests need the two
-      # secrets set; these values are for CI only and never sign a real cookie.
-      - name: Write a test config/.env
-        run: |
-          printf 'SESSION_SECRET=ci-only-session-secret\nCSRF_KEY=ci-only-csrf-key\n' \
-            > backend/config/.env
-
       # The backup restore test runs the real pg_dump/pg_restore, which must be at least the
       # server's version (18); the runner's own client tools are older.
       - name: Install the PostgreSQL 18 client tools
@@ -133,9 +126,6 @@ jobs:
         with:
           name: dist
           path: backend/template/static/dist
-
-      - name: Write an empty config/.env
-        run: touch backend/config/.env
 
       - uses: docker/setup-buildx-action@v4
 
