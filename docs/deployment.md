@@ -28,11 +28,16 @@ one Docker image) serves every shop. `backend/config/.env.example` lists every s
 - **Secrets as files:** `SESSION_SECRET`, `CSRF_KEY`, `POSTGRES_PASSWORD` and `BACKUP_PASSWORD`
   can instead be read from a file named by `<NAME>_FILE` (Docker and Kubernetes secrets), without
   its final line break. The environment still wins: a `<NAME>_FILE` in the environment beats a
-  `<NAME>` in the settings file. Setting both in the same place is refused.
+  `<NAME>` in the settings file, and otherwise the first file giving either form decides.
+  Setting both in the same place is refused. Secrets read from a file (either kind) are not put
+  in the environment, so `pg_dump` and `pg_restore` don't inherit them.
+- **A settings file with a mistake** (an unclosed quote, a bad name) stops start-up with the
+  file's name only: the details could show a password.
 - **Protect the file:** it holds the database password and the cookie and backup secrets. On
   Windows, let only the account the service runs as (and administrators) read it; elsewhere
   `chmod 600`.
-- **Docker:** `compose.yml` passes `backend/config/.env` to the server and sets `DB_HOST: data`.
+- **Docker:** `compose.yml` passes `backend/.env` (the database's own settings) and then
+  `backend/config/.env` to the server, and sets `DB_HOST: data`.
   `.dockerignore` keeps every `.env` out of the image.
 - **Upgrading from a build with settings built in (before T-028):** before starting the new
   version, copy the `backend/config/.env` it was built from to `.env` beside the program, with

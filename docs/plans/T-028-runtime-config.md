@@ -143,3 +143,16 @@ on a detail of them (the library behaviour it does depend on was checked in the 
   longer says there is no `.env.example`.
 - godotenv expands `$name` in unquoted and double-quoted values (true before T-028 too):
   documented single quotes for values with `$`.
+
+Second `/code-review high` (after the PR opened), all fixed:
+- A settings file that won't parse printed godotenv's message, which quotes the text it stopped
+  at (a password); it now names the file only.
+- `<KEY>` in one file and `<KEY>_FILE` in another was refused as "both set"; the first file
+  giving either form now decides.
+- Secrets from `_FILE` or a settings file were put in the process environment, which
+  `pg_dump`/`pg_restore` inherit; they are now set on `Config` only.
+- compose passes `backend/.env` then `backend/config/.env` to the server, so database settings
+  kept only in the former still reach it.
+- `create-admin` names missing database settings instead of failing to connect.
+- The go-run check matches a `go-build<digits>` folder, not any path containing `/go-build`.
+- The config tests clear every variable `Config` reads, so a developer's shell can't fail them.

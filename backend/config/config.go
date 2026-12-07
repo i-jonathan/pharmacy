@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -73,28 +74,28 @@ func load(exe, cwd, tempDir string) (*Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	fromFiles := map[string]string{}
-	for _, file := range files {
-		values, err := godotenv.Read(file)
-		if err != nil {
-			return nil, files, fmt.Errorf("reading the settings file %s: %w", file, err)
-		}
-		for k, v := range values {
-			if _, taken := fromFiles[k]; !taken && v != "" {
-				fromFiles[k] = v
-			}
-		}
-	}
-	// Secrets first: an environment <key>_FILE beats a <key> in a file, and the other way round.
-	for _, key := range secretFileKeys {
-		if err := resolveSecret(key, fromFiles); err != nil {
+	perFile := make([]map[string]string, len(files))
+	for i, file := range files {
+		if perFile[i], err = readEnvFile(file); err != nil {
 			return nil, files, err
 		}
-		delete(fromFiles, key)
-		delete(fromFiles, key+"_FILE")
 	}
-	for k, v := range fromFiles {
-		if os.Getenv(k) == "" {
+	// Secrets are kept out of the environment, which child processes (pg_dump) inherit, unless
+	// they were already in it.
+	secrets := map[string]string{}
+	for _, key := range secretFileKeys {
+		value, err := resolveSecret(key, files, perFile)
+		if err != nil {
+			return nil, files, err
+		}
+		secrets[key] = value
+	}
+	for _, values := range perFile {
+		for k, v := range values {
+			if v == "" || isSecretKey(k) || os.Getenv(k) != "" {
+				continue
+			}
+			// Earlier files have filled theirs, so this only sets what is still unset.
 			if err := os.Setenv(k, v); err != nil {
 				return nil, files, fmt.Errorf("setting %s: %w", k, err)
 			}
@@ -110,7 +111,30 @@ func load(exe, cwd, tempDir string) (*Config, []string, error) {
 	if err := cleanenv.ReadEnv(&c); err != nil {
 		return nil, files, fmt.Errorf("reading the settings: %w", err)
 	}
+	c.SessionSecret = secrets["SESSION_SECRET"]
+	c.CSRFKey = secrets["CSRF_KEY"]
+	c.DBPass = secrets["POSTGRES_PASSWORD"]
+	c.BackupPassword = secrets["BACKUP_PASSWORD"]
 	return &c, files, nil
+}
+
+// readEnvFile reads one settings file. A parse error names only the file: godotenv's own message
+// quotes the text it stopped at, which can be a password.
+func readEnvFile(file string) (map[string]string, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("reading the settings file: %w", err)
+	}
+	values, err := godotenv.UnmarshalBytes(b)
+	if err != nil {
+		return nil, fmt.Errorf("the settings file %s isn't NAME=value lines: check its quotes "+
+			"and setting names (the details are left out, as they may hold a secret)", file)
+	}
+	return values, nil
+}
+
+func isSecretKey(k string) bool {
+	return slices.Contains(secretFileKeys, strings.TrimSuffix(k, "_FILE"))
 }
 
 // configKeys are the variable names Config reads.
@@ -149,8 +173,10 @@ func findEnvFiles(exe, cwd, tempDir string) ([]string, error) {
 // builtByGoRun reports whether exe is a throwaway build (go run, go test) rather than an
 // installed program; a .env beside it is not anyone's settings.
 func builtByGoRun(exe, tempDir string) bool {
-	if strings.Contains(filepath.ToSlash(exe), "/go-build") {
-		return true
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Dir(exe)), "/") {
+		if goBuildDir.MatchString(part) {
+			return true
+		}
 	}
 	rel, err := filepath.Rel(tempDir, exe)
 	if runtime.GOOS == "windows" {
@@ -159,39 +185,61 @@ func builtByGoRun(exe, tempDir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// resolveSecret sets key from <key>_FILE when that is how it is given. The environment beats the
-// settings files: an environment value or <key>_FILE wins, and both set in the same place is
-// refused. Errors name the setting and the file, never the secret.
-func resolveSecret(key string, fromFiles map[string]string) error {
-	envValue, envPath := os.Getenv(key), os.Getenv(key+"_FILE")
-	var path string
+// goBuildDir is the folder go run and go test build in (go-build123456).
+var goBuildDir = regexp.MustCompile(`^go-build[0-9]+$`)
+
+// resolveSecret returns the secret key, from <key> or the file named by <key>_FILE, taken from
+// the environment if either is set there, else from the first settings file that sets either.
+// Both set in the same place is refused. Errors name the setting and the file, never the secret.
+func resolveSecret(key string, files []string, perFile []map[string]string) (string, error) {
+	value, path := os.Getenv(key), os.Getenv(key+"_FILE")
+	where := "the environment"
+	for i := 0; value == "" && path == "" && i < len(files); i++ {
+		value, path, where = perFile[i][key], perFile[i][key+"_FILE"], files[i]
+	}
 	switch {
-	case envValue != "" && envPath != "":
-		return fmt.Errorf("%s and %s_FILE are both set in the environment; set only one", key, key)
-	case envValue != "":
-		return nil
-	case envPath != "":
-		path = envPath
-	case fromFiles[key] != "" && fromFiles[key+"_FILE"] != "":
-		return fmt.Errorf("%s and %s_FILE are both set in the settings file; set only one",
-			key, key)
-	case fromFiles[key+"_FILE"] != "":
-		path = fromFiles[key+"_FILE"]
-	default:
-		return os.Setenv(key, fromFiles[key])
+	case value != "" && path != "":
+		return "", fmt.Errorf("%s and %s_FILE are both set in %s; set only one", key, key, where)
+	case path == "":
+		return value, nil
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("%s_FILE: %w", key, err)
+		return "", fmt.Errorf("%s_FILE: %w", key, err)
 	}
-	value := strings.TrimRight(string(b), "\r\n")
-	if value == "" {
-		return fmt.Errorf("%s_FILE: %s is empty", key, path)
+	secret := strings.TrimRight(string(b), "\r\n")
+	if secret == "" {
+		return "", fmt.Errorf("%s_FILE: %s is empty", key, path)
 	}
-	if err := os.Setenv(key, value); err != nil {
-		return fmt.Errorf("%s_FILE: %w", key, err)
+	return secret, nil
+}
+
+// ValidateDatabase checks the settings needed to reach the database. files are what Load read.
+func (c *Config) ValidateDatabase(files []string) error {
+	var missing []string
+	if c.DBUser == "" {
+		missing = append(missing, "POSTGRES_USER")
 	}
-	return nil
+	if c.DBName == "" {
+		missing = append(missing, "POSTGRES_DB")
+	}
+	return missingError(missing, files)
+}
+
+func missingError(missing, files []string) error {
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("missing %s. Set them in the environment or the settings file; %s",
+		strings.Join(missing, ", "), settingsSource(files))
+}
+
+func settingsSource(files []string) string {
+	if len(files) > 0 {
+		return "settings files read: " + strings.Join(files, ", ")
+	}
+	return "no settings file was found (looked for " + EnvFileVar +
+		", .env beside the program, then config/.env in the working folder)"
 }
 
 // ValidateForServer checks what the server can't run without; the healthcheck and decrypt-backup
@@ -207,18 +255,12 @@ func (c *Config) ValidateForServer(files []string) error {
 	if c.SessionSecret == "" {
 		missing = append(missing, "SESSION_SECRET")
 	}
-	where := "no settings file was found (looked for " + EnvFileVar +
-		", .env beside the program, then config/.env in the working folder)"
-	if len(files) > 0 {
-		where = "settings files read: " + strings.Join(files, ", ")
-	}
-	if len(missing) > 0 {
-		return fmt.Errorf("missing %s. Set them in the environment or the settings "+
-			"file; %s", strings.Join(missing, ", "), where)
+	if err := missingError(missing, files); err != nil {
+		return err
 	}
 	if n := utf8.RuneCountInString(c.SessionSecret); n < MinSessionSecretLength {
 		return fmt.Errorf("SESSION_SECRET is %d characters; it must be at least %d (%s)",
-			n, MinSessionSecretLength, where)
+			n, MinSessionSecretLength, settingsSource(files))
 	}
 	return nil
 }

@@ -47,6 +47,9 @@ type ViteManifestEntry struct {
 
 var viteManifest map[string]ViteManifestEntry
 
+// loadedSettingsFiles are the settings files config.Load read, for subcommands' messages.
+var loadedSettingsFiles []string
+
 func main() {
 	conf, settingsFiles, err := config.Load()
 	if err != nil {
@@ -59,6 +62,7 @@ func main() {
 		conf = &config.Config{}
 	}
 	config.Conf = conf
+	loadedSettingsFiles = settingsFiles
 	if len(os.Args) > 1 && os.Args[1] == "create-admin" {
 		os.Exit(runCreateAdmin(os.Args[2:]))
 	}

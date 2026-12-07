@@ -7,18 +7,15 @@ import (
 	"testing"
 )
 
-// settingKeys are every variable these tests set, through a file or the environment.
-var settingKeys = []string{
-	EnvFileVar, "POSTGRES_USER", "POSTGRES_DB", "POSTGRES_PASSWORD", "PHARMACY_PORT",
-	"SESSION_SECRET", "CSRF_KEY", "BACKUP_PASSWORD", "BACKUP_KEEP_DAYS",
-	"SESSION_SECRET_FILE", "CSRF_KEY_FILE", "POSTGRES_PASSWORD_FILE", "BACKUP_PASSWORD_FILE",
-}
-
 // cleanEnv unsets every setting for the test and restores them after it. Loading a settings file
 // sets variables in the process, and an empty variable would still count as set.
 func cleanEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range settingKeys {
+	keys := append(configKeys(), EnvFileVar)
+	for _, k := range secretFileKeys {
+		keys = append(keys, k+"_FILE")
+	}
+	for _, k := range keys {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
@@ -292,6 +289,7 @@ func TestBuiltByGoRun(t *testing.T) {
 		sep + filepath.Join("srv", "app-prod", "pharmacy"):      false,
 		sep + filepath.Join("home", "go-build9", "x", "pharma"): true,
 		sep + filepath.Join("opt", "pharmacy", "pharmacy"):      false,
+		sep + filepath.Join("srv", "go-builds", "pharmacy"):     false,
 	}
 	for exe, want := range cases {
 		if got := builtByGoRun(exe, tmp); got != want {
@@ -385,5 +383,75 @@ func TestValidateForServerRefusesAShortSessionSecret(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), c.SessionSecret) {
 		t.Error("the error must not show the secret")
+	}
+}
+
+func TestLoadParseErrorDoesNotShowTheFile(t *testing.T) {
+	cleanEnv(t)
+	p := newPlaces(t)
+	file := writeFile(t, filepath.Join(filepath.Dir(p.exe), ".env"),
+		"POSTGRES_PASSWORD='pa$s #1\nBACKUP-PASSWORD=x\nSESSION_SECRET=hush\n")
+
+	_, _, err := p.load()
+	if err == nil || !strings.Contains(err.Error(), file) {
+		t.Fatalf("want an error naming %q, got %v", file, err)
+	}
+	for _, secret := range []string{"pa$s", "hush"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("error %q shows a secret", err)
+		}
+	}
+}
+
+// The first file that gives a secret, in either form, decides it.
+func TestLoadSecretFromTheFirstFileThatGivesIt(t *testing.T) {
+	cleanEnv(t)
+	p := newPlaces(t)
+	writeFile(t, filepath.Join(filepath.Dir(p.exe), ".env"), "POSTGRES_PASSWORD=beside\n")
+	pw := writeFile(t, filepath.Join(t.TempDir(), "pg"), "mounted\n")
+	writeFile(t, filepath.Join(p.cwd, "config", ".env"), "POSTGRES_PASSWORD_FILE="+pw+"\n")
+
+	c, _, err := p.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DBPass != "beside" {
+		t.Errorf("got %q, want the first file's value", c.DBPass)
+	}
+}
+
+func TestLoadKeepsSecretsFromFilesOutOfTheEnvironment(t *testing.T) {
+	cleanEnv(t)
+	p := newPlaces(t)
+	secret := writeFile(t, filepath.Join(t.TempDir(), "s"), "mounted\n")
+	t.Setenv("SESSION_SECRET_FILE", secret)
+	writeFile(t, filepath.Join(filepath.Dir(p.exe), ".env"),
+		"BACKUP_PASSWORD=from-file\nPOSTGRES_USER=shop\n")
+
+	c, _, err := p.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SessionSecret != "mounted" || c.BackupPassword != "from-file" || c.DBUser != "shop" {
+		t.Fatalf("got %q %q %q", c.SessionSecret, c.BackupPassword, c.DBUser)
+	}
+	// pg_dump and pg_restore inherit the environment.
+	for _, k := range []string{"SESSION_SECRET", "BACKUP_PASSWORD"} {
+		if v := os.Getenv(k); v != "" {
+			t.Errorf("%s is in the environment", k)
+		}
+	}
+}
+
+func TestValidateDatabaseNamesTheMissingSettings(t *testing.T) {
+	c := validConfig()
+	c.SessionSecret = ""
+	if err := c.ValidateDatabase(nil); err != nil {
+		t.Fatalf("the database needs no session secret: %v", err)
+	}
+	c.DBName = ""
+	err := c.ValidateDatabase(nil)
+	if err == nil || !strings.Contains(err.Error(), "POSTGRES_DB") {
+		t.Fatalf("want an error naming POSTGRES_DB, got %v", err)
 	}
 }
