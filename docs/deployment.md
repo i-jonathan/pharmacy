@@ -30,14 +30,18 @@ one Docker image) serves every shop. `backend/config/.env.example` lists every s
   its final line break. The environment still wins: a `<NAME>_FILE` in the environment beats a
   `<NAME>` in the settings file, and otherwise the first file giving either form decides.
   Setting both in the same place is refused. Secrets read from a file (either kind) are not put
-  in the environment, so `pg_dump` and `pg_restore` don't inherit them.
+  in the environment, so `pg_dump` and `pg_restore` don't inherit them. A relative `_FILE` path in
+  a settings file is read beside that file (a Windows service starts in `C:\Windows\System32`);
+  give `PHARMACY_ENV_FILE` as a full path for the same reason.
 - **A settings file with a mistake** (an unclosed quote, a bad name) stops start-up with the
-  file's name only: the details could show a password.
+  file's name only: the details could show a password. Any settings error that stops the server
+  is written to `app.log` too, as a service has no console. A UTF-8 byte order mark (Windows
+  PowerShell 5, older Notepad) is fine.
 - **Protect the file:** it holds the database password and the cookie and backup secrets. On
   Windows, let only the account the service runs as (and administrators) read it; elsewhere
   `chmod 600`.
-- **Docker:** `compose.yml` passes `backend/.env` (the database's own settings) and then
-  `backend/config/.env` to the server, and sets `DB_HOST: data`.
+- **Docker:** `compose.yml` passes `backend/config/.env` and then `backend/.env` (the file the
+  database was created from, so it wins for `POSTGRES_*`) to the server, and sets `DB_HOST: data`.
   `.dockerignore` keeps every `.env` out of the image.
 - **Upgrading from a build with settings built in (before T-028):** before starting the new
   version, copy the `backend/config/.env` it was built from to `.env` beside the program, with

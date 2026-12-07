@@ -1,7 +1,10 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -125,12 +128,31 @@ func readEnvFile(file string) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the settings file: %w", err)
 	}
-	values, err := godotenv.UnmarshalBytes(b)
+	values, err := godotenv.UnmarshalBytes(withoutBOM(b))
 	if err != nil {
 		return nil, fmt.Errorf("the settings file %s isn't NAME=value lines: check its quotes "+
 			"and setting names (the details are left out, as they may hold a secret)", file)
 	}
 	return values, nil
+}
+
+// withoutBOM drops a UTF-8 byte order mark, which Windows PowerShell 5 and older Notepad write
+// at the start of a file and godotenv would read as part of the first name.
+func withoutBOM(b []byte) []byte {
+	return bytes.TrimPrefix(b, []byte("\xEF\xBB\xBF"))
+}
+
+// DatabaseURL is the connection URL for the database. The user and password are escaped: a
+// password with # / @ ? % or a space would otherwise break the URL.
+func (c *Config) DatabaseURL() string {
+	u := url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(c.DBUser, c.DBPass),
+		Host:     net.JoinHostPort(c.DBHost, c.DBPort),
+		Path:     "/" + c.DBName,
+		RawQuery: "sslmode=disable",
+	}
+	return u.String()
 }
 
 func isSecretKey(k string) bool {
@@ -193,9 +215,9 @@ var goBuildDir = regexp.MustCompile(`^go-build[0-9]+$`)
 // Both set in the same place is refused. Errors name the setting and the file, never the secret.
 func resolveSecret(key string, files []string, perFile []map[string]string) (string, error) {
 	value, path := os.Getenv(key), os.Getenv(key+"_FILE")
-	where := "the environment"
+	where, inFile := "the environment", false
 	for i := 0; value == "" && path == "" && i < len(files); i++ {
-		value, path, where = perFile[i][key], perFile[i][key+"_FILE"], files[i]
+		value, path, where, inFile = perFile[i][key], perFile[i][key+"_FILE"], files[i], true
 	}
 	switch {
 	case value != "" && path != "":
@@ -203,11 +225,16 @@ func resolveSecret(key string, files []string, perFile []map[string]string) (str
 	case path == "":
 		return value, nil
 	}
+	// A relative path in a settings file is beside that file: a Windows service starts in
+	// C:\Windows\System32, not the program's folder.
+	if inFile && !filepath.IsAbs(path) {
+		path = filepath.Join(filepath.Dir(where), path)
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("%s_FILE: %w", key, err)
 	}
-	secret := strings.TrimRight(string(b), "\r\n")
+	secret := strings.TrimRight(string(withoutBOM(b)), "\r\n")
 	if secret == "" {
 		return "", fmt.Errorf("%s_FILE: %s is empty", key, path)
 	}

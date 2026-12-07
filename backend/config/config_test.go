@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -453,5 +454,53 @@ func TestValidateDatabaseNamesTheMissingSettings(t *testing.T) {
 	err := c.ValidateDatabase(nil)
 	if err == nil || !strings.Contains(err.Error(), "POSTGRES_DB") {
 		t.Fatalf("want an error naming POSTGRES_DB, got %v", err)
+	}
+}
+
+func TestLoadReadsAFileWithAByteOrderMark(t *testing.T) {
+	cleanEnv(t)
+	p := newPlaces(t)
+	writeFile(t, filepath.Join(filepath.Dir(p.exe), ".env"), "\xEF\xBB\xBFPOSTGRES_USER=shop\n")
+	writeFile(t, filepath.Join(filepath.Dir(p.exe), "secret"), "\xEF\xBB\xBFbom-secret\r\n")
+	t.Setenv("SESSION_SECRET_FILE", filepath.Join(filepath.Dir(p.exe), "secret"))
+
+	c, _, err := p.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DBUser != "shop" || c.SessionSecret != "bom-secret" {
+		t.Errorf("got user %q secret %q", c.DBUser, c.SessionSecret)
+	}
+}
+
+func TestLoadReadsARelativeSecretFileBesideTheSettingsFile(t *testing.T) {
+	cleanEnv(t)
+	p := newPlaces(t)
+	dir := filepath.Dir(p.exe)
+	writeFile(t, filepath.Join(dir, "session.txt"), "beside\n")
+	writeFile(t, filepath.Join(dir, ".env"), "SESSION_SECRET_FILE=session.txt\n")
+
+	c, _, err := p.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SessionSecret != "beside" {
+		t.Errorf("got %q, want the file beside the settings file", c.SessionSecret)
+	}
+}
+
+func TestDatabaseURLEscapesTheUserAndPassword(t *testing.T) {
+	c := Config{
+		DBUser: "shop@x", DBPass: "pa$s #1/?%", DBHost: "localhost", DBPort: "5432",
+		DBName: "pharmacy",
+	}
+	u, err := url.Parse(c.DatabaseURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass, _ := u.User.Password()
+	if u.User.Username() != "shop@x" || pass != c.DBPass || u.Host != "localhost:5432" ||
+		u.Path != "/pharmacy" || u.Query().Get("sslmode") != "disable" {
+		t.Errorf("%s does not round-trip", c.DatabaseURL())
 	}
 }

@@ -54,6 +54,10 @@ func main() {
 	conf, settingsFiles, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "settings: "+err.Error())
+		if len(os.Args) < 2 {
+			// The server: a Windows service has no console, so say why in app.log too.
+			logStartupFailure("settings: " + err.Error())
+		}
 		// Restoring a backup can't wait for the settings to be fixed: decrypt-backup asks for
 		// the password when it has none.
 		if len(os.Args) < 2 || os.Args[1] != "decrypt-backup" {
@@ -73,6 +77,16 @@ func main() {
 		os.Exit(runHealthcheck(healthcheckURL(config.Conf.Port)))
 	}
 	os.Exit(run(settingsFiles))
+}
+
+// logStartupFailure appends msg to app.log, where run logs, for a failure before run starts.
+func logStartupFailure(msg string) {
+	f, err := os.OpenFile("app.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	log.New(f, "", log.LstdFlags).Println(msg)
 }
 
 // run serves until a stop signal (Ctrl+C, or SIGTERM from docker stop or a service manager),

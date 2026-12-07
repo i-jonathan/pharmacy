@@ -156,3 +156,14 @@ Second `/code-review high` (after the PR opened), all fixed:
 - `create-admin` names missing database settings instead of failing to connect.
 - The go-run check matches a `go-build<digits>` folder, not any path containing `/go-build`.
 - The config tests clear every variable `Config` reads, so a developer's shell can't fail them.
+
+Third `/code-review high`, all fixed:
+- compose now lists `backend/.env` last, so the file the database was created from wins for
+  `POSTGRES_*` over a copied `.env.example`.
+- The DSN was built with `fmt.Sprintf`, so a password with `#`, `@`, `/`, `?`, `%` or a space
+  broke the connection (before T-028 too, but the new docs suggest such a password);
+  `Config.DatabaseURL` escapes it.
+- A UTF-8 BOM (PowerShell 5, old Notepad) made a settings or secret file unreadable; dropped.
+- A settings error from `Load` reached only the console; the server now writes it to `app.log`.
+- A relative `_FILE` path in a settings file is read beside that file, not in the service's
+  working folder.
