@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +56,12 @@ type backupService struct {
 	running sync.Mutex
 	busy    bool
 	busyMu  sync.Mutex
+	// workDone closes when the backup holding running has saved its outcome (guarded by busyMu).
+	workDone chan struct{}
+
+	// stopped ends with Stop: the schedule, and any backup being made.
+	stopped context.Context
+	stop    context.CancelFunc
 
 	// Guarded by busyMu. startedAt is when the schedule started (zero before Start);
 	// lastAttempt is when this server last started a backup, and attemptFinished whether one
@@ -76,12 +83,35 @@ func NewBackupService(repo repository.PharmacyRepository, cfg BackupConfig) *bac
 			defaultKeepDays)
 		cfg.KeepDays = defaultKeepDays
 	}
+	stopped, stop := context.WithCancel(context.Background())
 	return &backupService{
 		repo:    repo,
 		cfg:     cfg,
 		runner:  backup.ExecRunner{},
 		toolEnv: backup.DefaultToolEnv(),
 		now:     time.Now,
+		stopped: stopped,
+		stop:    stop,
+	}
+}
+
+// Stop ends the schedule and any backup being made, which is saved as failed (interruptedRun),
+// and waits until it is saved or ctx ends. The server calls it as it shuts down; no backup starts
+// after it. The schedule's next attempt after start-up makes the missed backup.
+func (s *backupService) Stop(ctx context.Context) error {
+	s.stop()
+	s.busyMu.Lock()
+	done := s.workDone
+	busy := s.busy
+	s.busyMu.Unlock()
+	if !busy {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -127,7 +157,19 @@ func (s *backupService) start(ctx context.Context, trigger string, userID int) (
 		refusal.Reason = "backup_running"
 		return 0, refusal
 	}
-	s.setBusy(true)
+	// Checked under busyMu, which Stop takes after stopping: either Stop sees this backup busy
+	// and waits for it, or this sees the stop.
+	s.busyMu.Lock()
+	if s.stopped.Err() != nil {
+		s.busyMu.Unlock()
+		s.running.Unlock()
+		return 0, httperror.NewHttpError(
+			http.StatusServiceUnavailable, "The server is shutting down.", nil,
+		)
+	}
+	s.busy = true
+	s.workDone = make(chan struct{})
+	s.busyMu.Unlock()
 
 	var id int64
 	err := runInTx(ctx, s.repo, "failed to start the backup", func(tx *sqlx.Tx) error {
@@ -142,8 +184,7 @@ func (s *backupService) start(ctx context.Context, trigger string, userID int) (
 		return nil
 	})
 	if err != nil {
-		s.setBusy(false)
-		s.running.Unlock()
+		s.release()
 		return 0, err
 	}
 	s.busyMu.Lock()
@@ -153,20 +194,32 @@ func (s *backupService) start(ctx context.Context, trigger string, userID int) (
 }
 
 // work makes the backup recorded as run id, saves how it went and releases the lock.
+// Stopped (Stop, or ctx ending), it is saved as failed with interruptedRun.
 func (s *backupService) work(ctx context.Context, id int64) {
-	defer s.running.Unlock()
-	defer s.setBusy(false)
+	defer s.release()
 
 	work, cancel := context.WithTimeout(ctx, backupTimeout)
 	defer cancel()
+	defer context.AfterFunc(s.stopped, cancel)()
 	result := s.make(work)
 	if result.Status == types.BackupStatusFailed {
 		log.Printf("backup %d failed: %s", id, result.Error)
 	}
-	s.finish(ctx, id, result)
+	// Saved even when ctx has ended (the schedule's, at a stop), so the run doesn't stay running.
+	s.finish(context.WithoutCancel(ctx), id, result)
 	s.busyMu.Lock()
 	s.attemptFinished = true
 	s.busyMu.Unlock()
+}
+
+// release ends a backup started by start: no longer busy, Stop's wait is over, and another may
+// start.
+func (s *backupService) release() {
+	s.busyMu.Lock()
+	s.busy = false
+	close(s.workDone)
+	s.busyMu.Unlock()
+	s.running.Unlock()
 }
 
 // finish saves a run's outcome. Should that fail, it saves a plain failure instead, so the run
@@ -189,12 +242,6 @@ func (s *backupService) finish(ctx context.Context, id int64, result types.Backu
 	}
 }
 
-func (s *backupService) setBusy(busy bool) {
-	s.busyMu.Lock()
-	s.busy = busy
-	s.busyMu.Unlock()
-}
-
 func (s *backupService) maker(tools backup.Tools) *backup.Maker {
 	return &backup.Maker{
 		Runner:     s.runner,
@@ -211,8 +258,19 @@ func (s *backupService) maker(tools backup.Tools) *backup.Maker {
 }
 
 // make does the work of one backup and says how it went.
+//
+// A step the stop cuts off (ctx cancelled by Stop or by the caller's context ending, not by
+// backupTimeout, which means a hung dump) makes the run stopped (interruptedRun), so the schedule
+// makes it again after start-up: a good run with a failed copy would leave today's backup on this
+// computer only until tomorrow. It is decided where the step failed, so a step that failed on its
+// own keeps its real error even when a stop arrives before the backup is done.
 func (s *backupService) make(ctx context.Context) types.BackupResult {
+	cut := func() bool { return errors.Is(ctx.Err(), context.Canceled) }
+	stopped := types.BackupResult{Status: types.BackupStatusFailed, Error: interruptedRun}
 	failed := func(err error) types.BackupResult {
+		if cut() {
+			return stopped
+		}
 		return types.BackupResult{Status: types.BackupStatusFailed, Error: err.Error()}
 	}
 	tools, _, err := s.tools(ctx)
@@ -233,6 +291,9 @@ func (s *backupService) make(ctx context.Context) types.BackupResult {
 		result.CopyStatus = types.BackupNoPassword
 	default:
 		if err := m.Copy(ctx, name); err != nil {
+			if cut() {
+				return stopped
+			}
 			result.CopyStatus = types.BackupCopyFailed
 			result.CopyError = err.Error()
 			break
@@ -242,6 +303,9 @@ func (s *backupService) make(ctx context.Context) types.BackupResult {
 		// doesn't undo today's copy: it is noted on the run.
 		if _, err := m.CatchUp(ctx); err != nil {
 			result.CopyError = "older backups not copied: " + err.Error()
+			if cut() {
+				result.CopyError = "older backups not copied: the server stopped first"
+			}
 		}
 		if err := m.Prune(s.cfg.CopyDir, backup.EncryptedSuffix); err != nil {
 			log.Printf("backup: pruning %s: %v", s.cfg.CopyDir, err)
@@ -531,6 +595,8 @@ func (s *backupService) Start(ctx context.Context) {
 		for {
 			select {
 			case <-ctx.Done():
+				return
+			case <-s.stopped.Done():
 				return
 			case <-ticker.C:
 				s.tick(ctx, startedAt)

@@ -54,10 +54,13 @@ func (r *fakeBackupRepo) FetchBackupRun(_ context.Context, id int64) (types.Back
 }
 
 func (r *fakeBackupRepo) FinishBackupRun(
-	_ context.Context, id int64, res types.BackupResult,
+	ctx context.Context, id int64, res types.BackupResult,
 ) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err // as the database driver would
+	}
 	if r.finishFails > 0 {
 		r.finishFails--
 		return errors.New("ERROR: invalid byte sequence for encoding \"UTF8\"")
@@ -111,10 +114,14 @@ type pgFake struct {
 	versions map[string]string
 	dumpErr  error
 	block    chan struct{} // when set, pg_dump waits on it
-	dumpedBy string
+	// untilCancelled makes pg_dump run until its context ends, as a long dump killed by it would.
+	untilCancelled chan struct{}
+	// copyUntilCancelled does the same for the read-back of the encrypted copy.
+	copyUntilCancelled chan struct{}
+	dumpedBy           string
 }
 
-func (p *pgFake) Run(_ context.Context, cmd backup.Command) error {
+func (p *pgFake) Run(ctx context.Context, cmd backup.Command) error {
 	if slices.Contains(cmd.Args, "--version") {
 		v := p.version
 		if p.versions != nil {
@@ -128,6 +135,11 @@ func (p *pgFake) Run(_ context.Context, cmd backup.Command) error {
 		if p.block != nil {
 			<-p.block
 		}
+		if p.untilCancelled != nil {
+			close(p.untilCancelled)
+			<-ctx.Done()
+			return ctx.Err()
+		}
 		if p.dumpErr != nil {
 			return p.dumpErr
 		}
@@ -136,6 +148,11 @@ func (p *pgFake) Run(_ context.Context, cmd backup.Command) error {
 		return os.WriteFile(out, []byte("PGDMP dump"), 0o600)
 	case "pg_restore":
 		if cmd.Stdin != nil {
+			if p.copyUntilCancelled != nil {
+				close(p.copyUntilCancelled)
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			_, err := io.Copy(io.Discard, cmd.Stdin)
 			return err
 		}
@@ -677,3 +694,143 @@ func TestDefaultBackupDirUnderGoRun(t *testing.T) {
 }
 
 func ptrTo(s string) *string { return &s }
+
+func TestStopEndsARunningBackupAndRecordsIt(t *testing.T) {
+	for _, trigger := range []string{types.BackupTriggerManual, types.BackupTriggerScheduled} {
+		t.Run(trigger, func(t *testing.T) {
+			s, repo, pg := newBackupTestService(t, BackupConfig{})
+			pg.untilCancelled = make(chan struct{})
+			scheduled := make(chan error, 1)
+			if trigger == types.BackupTriggerManual {
+				if _, err := s.RunNow(context.Background(), 1); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				go func() { scheduled <- s.RunScheduled(context.Background()) }()
+			}
+			<-pg.untilCancelled // pg_dump is running
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.Stop(ctx); err != nil {
+				t.Fatal("Stop should wait for the backup to record its end:", err)
+			}
+			if s.Running() {
+				t.Fatal("no backup should be running after Stop")
+			}
+			res := repo.result(t, 1)
+			if res.Status != types.BackupStatusFailed || res.Error != interruptedRun {
+				t.Fatalf("expected the run recorded as stopped, got %+v", res)
+			}
+			if trigger == types.BackupTriggerScheduled {
+				if err := <-scheduled; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.RunNow(context.Background(), 1); err == nil {
+				t.Fatal("a stopped service must not start another backup")
+			}
+		})
+	}
+}
+
+func TestStopWithNoBackupRunningReturnsAtOnce(t *testing.T) {
+	s, _, _ := newBackupTestService(t, BackupConfig{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // nothing to wait for, so even an ended context is fine
+	if err := s.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStopGivesUpWhenItsContextEnds(t *testing.T) {
+	s, _, pg := newBackupTestService(t, BackupConfig{})
+	pg.block = make(chan struct{}) // a pg_dump that ignores being killed
+	if _, err := s.RunNow(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := s.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected Stop to give up, got %v", err)
+	}
+	close(pg.block)
+	waitIdle(s)
+}
+
+// At a stop signal the schedule's own context ends first, killing pg_dump, and Stop comes only
+// after the requests have drained: the run is still recorded as stopped, not as a raw kill error.
+func TestScheduledBackupCutByItsContextIsRecordedAsStopped(t *testing.T) {
+	s, repo, pg := newBackupTestService(t, BackupConfig{})
+	pg.untilCancelled = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	scheduled := make(chan error, 1)
+	go func() { scheduled <- s.RunScheduled(ctx) }()
+	<-pg.untilCancelled
+	cancel()
+	if err := <-scheduled; err != nil {
+		t.Fatal(err)
+	}
+	if res := repo.result(t, 1); res.Status != types.BackupStatusFailed ||
+		res.Error != interruptedRun {
+		t.Fatalf("expected the run recorded as stopped, got %+v", res)
+	}
+}
+
+// A stop while today's backup is being copied must not leave it saved as a good backup with a
+// failed copy: nothing would retry the copy until tomorrow. It is recorded as stopped, so the
+// schedule makes it again after start-up.
+func TestStopDuringTheCopyIsRecordedAsStopped(t *testing.T) {
+	s, repo, pg := newBackupTestService(t, BackupConfig{CopyDir: t.TempDir(), Password: "pw"})
+	pg.copyUntilCancelled = make(chan struct{})
+	if _, err := s.RunNow(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	<-pg.copyUntilCancelled
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if res := repo.result(t, 1); res.Status != types.BackupStatusFailed ||
+		res.Error != interruptedRun {
+		t.Fatalf("expected the run recorded as stopped, got %+v", res)
+	}
+}
+
+// A step that failed on its own keeps its real error even when a stop arrives before the backup
+// has finished: only a step the stop cut off is recorded as stopped.
+func TestARealFailureIsKeptWhenAStopFollows(t *testing.T) {
+	s, _, _ := newBackupTestService(t, BackupConfig{
+		CopyDir: filepath.Join(t.TempDir(), "unplugged"), Password: "pw",
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	res := s.make(ctx) // the copy fails: the drive is unplugged
+	cancel()           // and only then the stop
+	if res.CopyStatus != types.BackupCopyFailed {
+		t.Fatalf("expected the real copy failure, got %+v", res)
+	}
+
+	// A hung dump cut by backupTimeout is a real failure too, not a stop.
+	_, _, pg := newBackupTestService(t, BackupConfig{})
+	pg.untilCancelled = make(chan struct{})
+	s.runner = pg
+	s.cfg.CopyDir = ""
+	hung, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer stop()
+	if res := s.make(hung); res.Error == interruptedRun || res.Status != types.BackupStatusFailed {
+		t.Fatalf("a timed-out dump is a failure, not a stop, got %+v", res)
+	}
+}
+
+// The step the stop cuts off is what makes a run "stopped", decided where it failed.
+func TestAStepCutByTheStopIsReportedAsStopped(t *testing.T) {
+	s, _, pg := newBackupTestService(t, BackupConfig{})
+	pg.untilCancelled = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-pg.untilCancelled; cancel() }()
+	if res := s.make(ctx); res.Status != types.BackupStatusFailed || res.Error != interruptedRun {
+		t.Fatalf("expected the dump cut by the stop reported as stopped, got %+v", res)
+	}
+}

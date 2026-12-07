@@ -12,6 +12,9 @@ services:
     build: .
     container_name: pharmacy
     restart: unless-stopped
+    # A stop lets requests in flight finish (up to 20 s) and a running backup record its end
+    # (up to 5 s) before Docker kills the server; Docker's default is 10 s (T-027).
+    stop_grace_period: 30s
     env_file: ./backend/.env
     environment:
       # The shop's time zone: the daily backup's day and file names follow it (T-026).
