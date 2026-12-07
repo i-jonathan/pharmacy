@@ -37,6 +37,17 @@ one database per pharmacy (git history has the earlier version).
   with the same ids as one of A's. A cookie copied from `a.<domain>` to `b.<domain>` would then
   pass the signature check and could match a B session. The cookie must carry the tenant, and
   `Auth` must compare it with the host. `code`
+- Migrations are not in the program: they run with the `migrate` CLI (`Makefile:11-12`), the
+  Docker image ships only `/main` (`Dockerfile:30`), and `internal/testdb` applies the SQL files
+  with its own runner. Creating and upgrading pharmacy databases from the server needs them
+  embedded. `code`
+- `/ws`, `/healthz` and `/readyz` are routed before the middleware stack (`main.go:248-255`), and
+  `/readyz` pings the one store's pool (`main.go:245`). `code`
+- One `SESSION_SECRET` signs session cookies, and the CSRF key falls back to it. A token or cookie
+  made for one pharmacy is therefore valid at another unless the keys differ per pharmacy. `code`
+- Postgres allows 100 connections by default, and Go's `database/sql` caps each pool on its own,
+  with nothing across pools. `model` (Postgres default `max_connections`; verify on the chosen
+  host)
 - The Docker image's `POSTGRES_USER` is a superuser and the app connects as it (`compose.yml`,
   `config/config.go:22`). That is fine on a shop's own machine. Hosted, the app should connect as
   an ordinary user, and only provisioning should be allowed to create databases. `code`
@@ -104,19 +115,47 @@ T-161 and T-167 follow from it.
 - **Pharmacy databases:** one per pharmacy, named `pharmacy_<id>`, built by the same migrations
   as today. They start on one Postgres server, and `db_host` lets a pharmacy move to another
   server later.
+- **Migrations in the binary** (T-168): the migrations are embedded (`embed.FS`) and applied by a
+  Go runner, golang-migrate as a library. It reads and writes the same `schema_migrations` table
+  as the CLI, so existing databases keep their version. `pharmacy migrate` replaces
+  `make migrate-up` (kept as a wrapper), and the server knows the version it expects.
 - **Provisioning** (T-168): a sign-up or operator action records the tenant as `provisioning`,
-  creates the database as a provisioning user (the only one with `CREATEDB`), runs the
-  migrations, and creates the first Admin (`create-admin --tenant <slug>`). Only then does it mark
-  the tenant `active`. A failed provisioning is retried or cleaned up, never left half made.
+  then:
+  1. creates the database as a provisioning user (the only one with `CREATEDB`), owned by the
+     migration user
+  2. sets default grants so the app user gets read and write rights on every table a later
+     migration adds
+  3. runs the embedded migrations
+  4. creates the first Admin (`create-admin --tenant <slug>`)
+
+  Only then is the tenant marked `active`. A failed provisioning is retried or cleaned up, never
+  left half made.
 - **Routing** (T-169): the repository keeps a pool per pharmacy, opened on first use, and
-  `r.db(ctx)` / `BeginTx(ctx)` pick the pool for the tenant in `ctx`. Each pool is small (a few
-  connections), closes idle ones after a few minutes, and the total stays under the server's
-  connection limit. In multi mode, no tenant in `ctx` is an error and nothing runs. Single mode
-  has one pool and ignores the tenant. Services don't change.
+  `r.db(ctx)` / `BeginTx(ctx)` pick the pool for the tenant in `ctx`. In multi mode, no tenant in
+  `ctx` is an error and nothing runs. Single mode goes through the same path with one fixed
+  tenant, so tests cover the code hosted mode runs. Services don't change.
+- **Connection limits** (T-169):
+  - each pharmacy's pool holds at most 2–3 connections
+  - a pool idle for about 10 minutes is closed entirely, not just its connections
+  - one limit across all pools makes a request wait rather than exceed the server's
+    `max_connections`, which is raised to suit (default 100)
+  - PgBouncer goes in front once many pharmacies are busy at the same time
 - **Requests** (T-170): middleware resolves the host to a tenant through the control database
-  (cached briefly) before `Auth` and CSRF, and puts it in `ctx`. An unknown host gets 404; a
-  suspended or provisioning tenant gets a plain refusal page or JSON. The session cookie carries
-  the tenant, and `Auth` signs out a cookie whose tenant differs from the host's.
+  and puts it in `ctx` before `Auth` and CSRF. It also wraps `/ws`, which is routed before the
+  stack.
+  - An unknown host gets 404; a suspended or provisioning tenant gets a plain refusal page or
+    JSON.
+  - The tenant list is cached and the last known copy is kept, so a control-database blip doesn't
+    stop the tills.
+  - In multi mode, `/readyz` checks the control database instead of a pharmacy's.
+- **Cookies per pharmacy** (T-170):
+  - The session and CSRF keys for each pharmacy are derived from the secrets with HKDF and the
+    tenant id. A cookie or token from pharmacy A then fails the check at B, whatever ids it
+    holds.
+  - The session also stores the tenant, as a second check.
+  - In multi mode (always HTTPS), cookies use the `__Host-` prefix. A page on one subdomain then
+    can't set cookies that the others receive (cookie tossing), which matters once T-030
+    accepts uploads.
 - **In-memory state** (T-171): the WebSocket hub keys clients by `(tenant, stockTakingId)` and
   checks the stock taking exists in that pharmacy's database before upgrading. The access cache
   keys by `(tenant, session id)`. Any future in-memory map keyed by an id includes the tenant.
@@ -129,8 +168,16 @@ T-161 and T-167 follow from it.
   rights on the pharmacy databases. Provisioning uses its own user with `CREATEDB`, and backups
   (T-161) use one that can read every database. On-prem keeps today's single login.
 - **Background work:** the on-prem backup schedule is unchanged. In multi mode it is off and
-  T-161 backs up each database (plus point-in-time recovery for the server). Session clean-up
-  already runs inside a sign-in request, so it uses that pharmacy's database.
+  T-161 backs up each database daily, plus point-in-time recovery for the whole server. Session
+  clean-up already runs inside a sign-in request, so it uses that pharmacy's database.
+- **Restore and erasure** (T-161): point-in-time recovery restores the whole server. To bring one
+  pharmacy back to a moment, restore a copy of the server elsewhere and copy that database back;
+  daily dumps restore one pharmacy to the day. Dropping a pharmacy's database doesn't remove it
+  from backups, so the privacy notice states how long backups are kept.
+- **Sign-up abuse** (T-032): a database is created only after the email or phone is verified, or
+  after the operator approves, and sign-ups are rate limited.
+- **Cost per database:** each empty database is a few MB, and autovacuum visits each one. That is
+  fine at a few hundred; watch disk use and autovacuum lag beyond that. `model`
 - **Operator console** (T-034): reads the control database. Support access to a pharmacy opens
   its database for one request at a time, audited in the control database.
 - **Hosted mode stays off until it is safe:** `TENANCY=multi` is refused until T-168 to T-172
@@ -145,7 +192,11 @@ T-161 and T-167 follow from it.
   - hub and access cache with the same ids in two pharmacies
   - migration runner: one database failing leaves the others migrated, and a rerun finishes it
   - a database behind the expected version is refused
-  - provisioning cleans up after a failure
+  - provisioning cleans up after a failure, and the app user can use a table added by a later
+    migration
+  - a cookie or CSRF token from A fails the signature check at B
+  - the pool limit: past the overall limit a request waits, and an idle pool is closed
+  - `/ws` without a known host is refused
 
 ## Steps (this card)
 1. Commit this design record.
@@ -164,7 +215,7 @@ One commit per design revision, after the owner confirms.
 ## Follow-up cards
 | Card | Title | Priority | Depends |
 |---|---|---|---|
-| T-168 | Control database and provisioning a pharmacy's database | P0 | — |
+| T-168 | Control database, migrations in the binary, provisioning a pharmacy's database | P0 | — |
 | T-169 | Route each request to its pharmacy's database | P0 | T-168 |
 | T-170 | Pharmacy from the subdomain; session tied to its pharmacy | P0 | T-169 |
 | T-171 | Per-pharmacy live updates and caches | P0 | T-170 |
@@ -172,7 +223,9 @@ One commit per design revision, after the owner confirms.
 | T-173 | Custom domains for a pharmacy (TLS per domain) | P2 | T-170 |
 | T-174 | Choose hosting provider and region (NDPA) | P0 | — (owner's decision) |
 
-All are in the SaaS platform group. T-032 depends on T-031, T-170, T-171, T-172 and T-174; T-033
+After the second review: T-168 embeds the migrations and sets grants; T-169 caps connections;
+T-170 covers `/ws`, `/readyz` and per-pharmacy cookie keys; T-032 verifies before creating a
+database; T-161 covers restore and erasure. All are in the SaaS platform group. T-032 depends on T-031, T-170, T-171, T-172 and T-174; T-033
 on T-168; T-034 on T-168 and T-170; T-161 on T-026, T-168 and T-174; T-167 on T-028 and T-174.
 T-030 no longer waits on tenancy: its settings live in the pharmacy's own database.
 
