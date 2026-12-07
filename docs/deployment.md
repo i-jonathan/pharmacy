@@ -117,15 +117,18 @@ a minute.
 
 - `GET /healthz` answers 200 `{"status":"ok"}` while the server runs; it never asks the database.
   `GET /readyz` also pings the database (2 s) and answers 503 `{"status":"unavailable"}` when it
-  can't reach it. Once stopping, the server takes no new connections, so a pinger sees it as down. Neither needs a sign-in, says why it failed (that goes
-  to `app.log`), or is written to the log. Point an uptime pinger at `/readyz` through the proxy.
+  can't reach it. Once stopping, the server takes no new connections, so a pinger sees it as
+  down. Neither needs a sign-in, says why it failed (that goes to `app.log`), or is written to
+  the log. Point an uptime pinger at `/readyz` through the proxy.
 - The Docker image checks `/healthz` every 30 seconds (`/main healthcheck`, on the server's own
   port), so `docker ps` shows the server as healthy or unhealthy. Nothing restarts it on that.
 - **Stopping** (Ctrl+C, `docker compose stop`, or a service manager's stop) is graceful: the server
   stops taking connections, lets requests in progress (a sale being saved) finish for up to
   20 seconds, tells open stock-taking pages it is restarting (they reconnect), stops a running
   backup and records it as failed ("The server stopped before this backup finished."; the next
-  one is made about 10 minutes after start-up), then exits. A second Ctrl+C exits at once.
+  one is made about 10 minutes after start-up), then exits. Outside Docker, a second Ctrl+C
+  exits at once (in the container the server is process 1, which ignores it; Docker kills it
+  after `stop_grace_period`).
 - **Required:** whatever stops the server must give it 30 seconds before killing it (up to
   20 for requests, 1 to close live-count sockets, 5 for a running backup to record its end).
   `compose.yml` sets `stop_grace_period: 30s` (Docker's default is 10). On Windows, run it under a

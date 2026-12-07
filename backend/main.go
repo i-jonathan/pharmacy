@@ -164,7 +164,9 @@ func run() int {
 			Password: config.Conf.DBPass, Name: config.Conf.DBName,
 		},
 	})
-	backupService.Start(ctx)
+	// Not the signal's context: a scheduled backup, like a manual one, runs on through the drain
+	// and ends at backupService.Stop below.
+	backupService.Start(context.Background())
 
 	adminService := service.NewAdminService(store, accessService)
 	adminRouter := router.InitAdminRouter(adminService, backupService, tmpl)

@@ -163,3 +163,11 @@ monitoring & metrics.
   messages that go only to `app.log` are noted on T-163.
 - Left: a socket upgraded in the instant before a stop, not yet registered with the hub, gets no
   going-away frame; the page reconnects either way.
+
+## Fourth review (2026-12-07)
+- Fixed: the schedule no longer gets the signal's context, so a scheduled backup runs on through
+  the drain and ends at `Stop`, as a manual one does.
+- Docs: a dump already made when the stop cut its copy stays in the backups folder; a second
+  Ctrl+C exits at once only outside Docker (process 1 ignores it).
+- Left: a step failing on its own in the same instant as a stop is recorded as stopped (needs the
+  step's error to be checked for cancellation, and how a killed pg_dump reports it is unverified).
