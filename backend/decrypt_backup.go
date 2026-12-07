@@ -15,7 +15,7 @@ import (
 
 // runDecryptBackup is the `decrypt-backup` command: it turns an encrypted backup copy
 // (pharmacy-<date>.dump.age) back into a plain backup for pg_restore, and returns the process
-// exit code. It tries BACKUP_PASSWORD from the built-in settings first, then asks: a copy made
+// exit code. It tries BACKUP_PASSWORD from the settings first, then asks: a copy made
 // before the password was changed still opens with the old one. `age -d` does the same job, so a
 // restore never depends on this binary.
 func runDecryptBackup(args []string) int {

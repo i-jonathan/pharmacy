@@ -48,7 +48,17 @@ type ViteManifestEntry struct {
 var viteManifest map[string]ViteManifestEntry
 
 func main() {
-	_ = config.Conf
+	conf, settingsFiles, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "settings: "+err.Error())
+		// Restoring a backup can't wait for the settings to be fixed: decrypt-backup asks for
+		// the password when it has none.
+		if len(os.Args) < 2 || os.Args[1] != "decrypt-backup" {
+			os.Exit(1)
+		}
+		conf = &config.Config{}
+	}
+	config.Conf = conf
 	if len(os.Args) > 1 && os.Args[1] == "create-admin" {
 		os.Exit(runCreateAdmin(os.Args[2:]))
 	}
@@ -58,12 +68,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(runHealthcheck(healthcheckURL(config.Conf.Port)))
 	}
-	os.Exit(run())
+	os.Exit(run(settingsFiles))
 }
 
 // run serves until a stop signal (Ctrl+C, or SIGTERM from docker stop or a service manager),
 // then shuts down gracefully (T-027) and returns the exit code.
-func run() int {
+// settingsFiles are the settings files config.Load read.
+func run(settingsFiles []string) int {
 	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	// Once stopping, a second Ctrl+C ends the process at once instead of waiting.
@@ -77,6 +88,20 @@ func run() int {
 	// Left open: a backup Stop gave up on may still log after run returns; exit closes it.
 
 	log.SetOutput(file)
+
+	if err := config.Conf.ValidateForServer(settingsFiles); err != nil {
+		// On the console too, like a taken port: the service would otherwise stop with no word.
+		msg := "settings: " + err.Error()
+		log.Println(msg)
+		fmt.Fprintln(os.Stderr, msg)
+		return 1
+	}
+	if len(settingsFiles) == 0 {
+		log.Println("settings: from the environment only; no settings file found")
+	} else {
+		log.Println("settings: read " + strings.Join(settingsFiles, ", ") +
+			" (the environment takes precedence)")
+	}
 
 	parseTemplates()
 	loadManifest()
