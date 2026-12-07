@@ -40,8 +40,19 @@ code: five P0 cards (T-030, T-032, T-033, T-034, T-161) and T-167 wait on these 
   `BYPASSRLS` role. `web`
 - With a connection pool, the tenant must be set per transaction (`SET LOCAL` /
   `set_config(..., true)`), never with a plain `SET`, or it carries over to the next borrower.
-  `current_setting('app.tenant_id', true)` returns NULL when unset, so a forgotten setting
-  shows no rows instead of every row. `web` (blogs, consistent; Postgres docs for `set_config`)
+  `current_setting('app.tenant_id', true)` returns NULL only on a connection that has never
+  had the setting. After a transaction that set it, the pooled connection returns `''`, and
+  `''::int` raises an error. Policies therefore use `NULLIF(..., '')::int`, so a forgotten
+  setting shows no rows. `web` (blogs, consistent; pgsql-general thread on `SET LOCAL`)
+- RLS is not applied to foreign key checks, so a row can reference another tenant's row by id
+  unless the key itself includes `tenant_id`. `web` (Postgres docs)
+- `pg_dump` turns row security off and fails with "query would be affected by row-level
+  security policy" for a role that can't bypass it. Backups sign in with the app's own
+  credentials (`internal/backup/backup.go:85-87`). `web` (Supabase KB, `row_security` docs) / `code`
+- The Docker image's `POSTGRES_USER` is a superuser, and the app connects as it
+  (`compose.yml`, `config/config.go:22`). CI's `PHARMACY_TEST_DSN` is `postgres`
+  (`.github/workflows/ci.yml:112`). Superusers skip RLS, so today it would be inert both
+  on-prem and in tests. `code`
 - NDPA 2023: health data is sensitive personal data, and transfers out of Nigeria need an
   adequacy finding or an approved basis (ss. 41–43, GAID 2025 Art. 45). I found no explicit
   localisation mandate. This affects *where* hosting runs, not the isolation model. `web`
@@ -117,18 +128,41 @@ choice.
 
 ## Design (to be built by the cards below)
 - **Data:** `tenant (id, slug unique, name, status, created_at)`. `tenant_id integer not null
-  references tenant` on every tenant-owned table (all except `permissions`, `tenant` and the
-  migration table), backfilled to 1. An index leads with `tenant_id` where a table is searched,
-  and the unique indexes listed above become `(tenant_id, …)`. Child tables (`sales_item`,
-  `purchase_order_item`, …) carry `tenant_id` too, so RLS doesn't need joins.
+  references tenant` on every tenant-owned table, backfilled to 1. An index leads with
+  `tenant_id` where a table is searched, and the unique indexes listed above become
+  `(tenant_id, …)`. Child tables (`sales_item`, `purchase_order_item`, …) carry `tenant_id` too,
+  so RLS doesn't need joins.
+- **Shared tables (no `tenant_id`, no RLS):** `tenant`, `permissions`, `schema_migrations`,
+  `backup_run` (one server's backups: on-prem only, T-161 decides the hosted equivalent) and the
+  operator's own tables and audit trail (T-034). Every other table is tenant-owned. The list
+  lives in one place in code and the schema test below checks against it.
+- **Links stay inside a tenant:** every foreign key between tenant-owned tables includes the
+  tenant. Each table gets `UNIQUE (tenant_id, id)`, and a reference becomes `FOREIGN KEY
+  (tenant_id, product_id) REFERENCES product (tenant_id, id)`. A row then can't point at another
+  pharmacy's row even when the code trusts an id from the browser, because RLS doesn't check
+  foreign keys.
 - **RLS:** a policy on every tenant-owned table, `USING (tenant_id =
-  current_setting('app.tenant_id', true)::int)` with the same `WITH CHECK`, `ENABLE` + `FORCE`.
-  A separate app login role with DML grants only. The owner role runs migrations, and
-  `create-admin` takes `--tenant`.
-- **Repository:** every query runs in a transaction that starts with `SELECT
-  set_config('app.tenant_id', $1, true)`. The 72 pool queries move to a helper (`r.read(ctx,
-  fn)`) that does the same. `BeginTx` takes the tenant from `ctx`, and with no tenant in `ctx`
-  it errors and runs nothing. Explicit `tenant_id = $n` filters are added as well (two layers).
+  NULLIF(current_setting('app.tenant_id', true), '')::int)` with the same `WITH CHECK`,
+  `ENABLE` + `FORCE`.
+- **Database roles (on-prem and hosted alike):**
+  - *owner*: owns the tables, runs migrations and `create-admin`.
+  - *app*: what the server connects as. It has DML grants only, is not a superuser and has no
+    `BYPASSRLS`.
+  - *backup*: `pg_dump` signs in as this role, which has read-only access and `BYPASSRLS`.
+    `pg_dump` turns row security off and would otherwise fail. New settings
+    `BACKUP_DB_USER`/`BACKUP_DB_PASSWORD`.
+  - The upgrade creates the app and backup roles from the existing superuser login and says in
+    `docs/deployment.md` what changes in `.env`. Until a shop's `.env` names the app role, the
+    server warns at start-up that RLS is not in force (it is still connected as a superuser).
+- **Repository:** every query runs in a transaction that starts by setting
+  `app.tenant_id` with `set_config(..., true)`. The 72 pool queries move to a helper
+  (`r.read(ctx, fn)`) that does the same. `BeginTx` takes the tenant from `ctx`, and with no
+  tenant in `ctx` it errors and runs nothing. Explicit `tenant_id = $n` filters are added as
+  well (two layers).
+  - *Cost:* a lone read becomes begin + set + query + commit, four round trips instead of one.
+    That's negligible beside a local database, but noticeable a network hop away. T-169 sends
+    the setting with the query in one round trip (a pgx batch), or opens one tenant transaction
+    per request, whichever measures better.
 - **Requests:** middleware resolves the host to a tenant (cached, then refreshed) before `Auth`
   and CSRF, and puts it in `ctx`. An unknown host gets 404 and a suspended tenant 403/a page.
   `Auth` refuses a session whose `tenant_id` differs from the host's. `/ws` resolves the tenant
@@ -142,9 +176,27 @@ choice.
   super-admin console (T-034) runs as a separate database role with `BYPASSRLS`, on its own
   host (e.g. `admin.<domain>`), with its own sign-in and every action audited. Support
   impersonation sets one tenant at a time, the same way the app does.
-- **Tests:** an integration test seeds two tenants and, for every repository method, shows
-  tenant A can't read or change B's rows. Another test shows a query with no tenant set returns
-  nothing.
+- **Tests:** they connect as the *app* role, never a superuser (CI's `PHARMACY_TEST_DSN` stays
+  the admin login that creates the test database; `internal/testdb` then connects the test as the
+  app role). Otherwise RLS is skipped and the explicit filters hide it.
+  - *Schema test:* every table not on the shared list has `tenant_id`, `relrowsecurity` and
+    `relforcerowsecurity` set, and a policy. It also checks every foreign key between
+    tenant-owned tables includes `tenant_id`. A future migration that forgets any of these
+    fails CI.
+  - *RLS test, with the filters removed:* as the app role with tenant A set, a raw `SELECT`
+    from each tenant-owned table returns no B rows, and inserting a B row is refused. With no
+    tenant set, it returns nothing.
+  - *Two-tenant test:* through the repository, tenant A can't read or change B's rows.
+  - *Backup test:* the restore test runs `pg_dump` as the backup role and gets every tenant's rows.
+- **Hosted mode stays off until it is safe:** `TENANCY=multi` is accepted only once T-168 to
+  T-172 have shipped, and sign-up (T-032) depends on all of them. A single tenant on-prem is safe
+  at every step in between.
+- **Accepted:** ids come from one sequence per table across all tenants, so a pharmacy can
+  roughly gauge the platform's volume from its own sale ids. Printed receipt numbers are
+  generated separately, so they don't show it. I judged this not worth UUIDs (decision 6).
+- **Time of day per tenant:** the 03:00 session end, "today" on the dashboard and the session
+  clean-up use the server's clock. T-030's time zone setting covers them as well. Every shop is
+  in Nigeria (one zone) for now, so nothing breaks before then.
 
 ## Steps (this card)
 1. Commit this design record.
@@ -162,7 +214,7 @@ None for this card.
 One commit (the plan file), after the owner confirms.
 
 ## Follow-up cards
-Added on approval. T-030 now depends on T-169, T-032 on T-031/T-170/T-172/T-174, T-033 on T-168,
+Added on approval. T-030 now depends on T-169, T-032 on T-031/T-170/T-171/T-172/T-174, T-033 on T-168,
 T-034 on T-169/T-170, T-161 on T-026/T-169/T-174, T-167 on T-028/T-174.
 
 | Card | Title | Priority | Group | Depends |
@@ -172,11 +224,17 @@ T-034 on T-169/T-170, T-161 on T-026/T-169/T-174, T-167 on T-028/T-174.
 | T-170 | Tenant from the subdomain: host → tenant middleware, `TENANCY=single/multi`, session tied to its tenant | P0 | SaaS platform | T-169 |
 | T-171 | Per-tenant live updates and caches: WebSocket hub keyed by tenant, stock taking checked before upgrade, access cache checks tenant | P0 | SaaS platform | T-170 |
 | T-172 | Per-tenant roles: seed default roles per tenant, `create-admin --tenant` | P0 | SaaS platform | T-169 |
+
+After review: T-168 adds composite foreign keys; T-169 adds the database roles, the backup role
+and the schema and RLS tests; T-032 also depends on T-171; T-030 covers session end and "today".
 | T-173 | Custom domains for a tenant (TLS per domain) | P2 | SaaS platform | T-170 |
 | T-174 | Choose hosting provider and region (NDPA cross-border rules for health data) | P0 | SaaS platform | — (owner's decision) |
 
 ## Sources
 - [PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html): owner, `BYPASSRLS` and `FORCE` behaviour.
+- [Supabase KB: pg_dump and row-level security](https://supabase.com/docs/guides/troubleshooting/pg_dump-fails-with-query-would-be-affected-by-row-level-security-policy-1d5783): pg_dump fails for a role that can't bypass RLS.
+- [PostgreSQL `row_security` setting](https://postgresqlco.nf/doc/en/param/row_security/): superusers and BYPASSRLS roles skip policies.
+- [pgsql-general: SET LOCAL var after commit](https://www.postgresql.org/message-id/CAB_pDVWiOAZBAfB%3DUTNV7OuvrffCX%3DjivGNwh09B3aPSRZSiCg%40mail.gmail.com): a once-set custom setting reads back as `''`.
 - [PostgreSQL wiki: RLS Options](https://wiki.postgresql.org/wiki/RLS_Options): combinations of owner, BYPASSRLS and FORCE.
 - [Encore: Postgres RLS for multi-tenant apps](https://encore.dev/articles/postgres-row-level-security-multi-tenant): per-transaction tenant setting with pooling.
 - [DEV: PostgreSQL RLS in Go](https://dev.to/__8fa66572/postgresql-rls-in-go-architecting-secure-multi-tenancy-4ifm): the same pattern in Go.
