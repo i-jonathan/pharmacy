@@ -247,6 +247,28 @@ func TestMergePurchaseOrder(t *testing.T) {
 		}
 	})
 
+	t.Run("a manager merges one approved order into another", func(t *testing.T) {
+		repo := mergeFixture()
+		setStatus(repo, 2, constant.PurchaseOrderOpen)
+		if err := merge(approverContext(), repo, mergeRequest()); err != nil {
+			t.Fatal(err)
+		}
+		if len(repo.reverted) != 1 || repo.reverted[0] != 1 {
+			t.Fatalf("expected the kept order back to a draft, got %v", repo.reverted)
+		}
+		if len(repo.closedIDs) != 1 || repo.closedIDs[0] != 2 {
+			t.Fatalf("expected the merged order closed, got %v", repo.closedIDs)
+		}
+		if len(repo.updatedLines) != 1 || len(repo.insertedLines) != 1 {
+			t.Fatalf("expected Alpha raised and Beta added, got %+v %+v",
+				repo.updatedLines, repo.insertedLines)
+		}
+		if len(repo.audit) != 2 ||
+			!strings.Contains(string(repo.audit[1].Details), `"status_before":"open"`) {
+			t.Fatalf("expected the merged order's entry to say it was open, got %+v", repo.audit)
+		}
+	})
+
 	t.Run("the open order keeps its supplier and the orders lock in id order", func(t *testing.T) {
 		repo := mergeFixture()
 		if err := merge(approverContext(), repo, mergeRequest()); err != nil {
@@ -351,7 +373,13 @@ func TestMergePurchaseOrder(t *testing.T) {
 			"target draft":     func(r *fakePurchaseOrderRepo) { setStatus(r, 1, constant.PurchaseOrderDraft) },
 			"target submitted": func(r *fakePurchaseOrderRepo) { setStatus(r, 1, constant.PurchaseOrderPending) },
 			"target closed":    func(r *fakePurchaseOrderRepo) { setStatus(r, 1, constant.PurchaseOrderClosed) },
-			"source open":      func(r *fakePurchaseOrderRepo) { setStatus(r, 2, constant.PurchaseOrderOpen) },
+			"source partial":   func(r *fakePurchaseOrderRepo) { setStatus(r, 2, constant.PurchaseOrderPartial) },
+			"source open with received stock": func(r *fakePurchaseOrderRepo) {
+				setStatus(r, 2, constant.PurchaseOrderOpen)
+				o := r.orders[2]
+				o.Items[1].ReceivedQuantity = 1
+				r.orders[2] = o
+			},
 			"source submitted": func(r *fakePurchaseOrderRepo) { setStatus(r, 2, constant.PurchaseOrderPending) },
 			"source closed":    func(r *fakePurchaseOrderRepo) { setStatus(r, 2, constant.PurchaseOrderClosed) },
 		}

@@ -31,7 +31,7 @@ flowchart LR
 | Badge polling | `composables/usePendingPurchaseOrders.js`, built on the shared `usePolledCounts.js` (one timer per count, also used by the stock flag badge) |
 | Routes | `backend/adapter/http/router/inventory.go` (mounted at `/inventory/` in `main.go`) |
 | Controller | `backend/adapter/http/controller/inventory.go` (`SavePurchaseOrder`, `ListPurchaseOrders`, `SubmitPurchaseOrder`, `ApprovePurchaseOrder`, `RejectPurchaseOrder`, `ClosePurchaseOrder`, `MovePurchaseOrderOutstanding`, `MergePurchaseOrder`, `CountPendingPurchaseOrders`, `GetPurchaseOrderHistory`) |
-| Services | `backend/service/purchase_orders.go` (save, edit, list, get, close, move, receipt), `purchase_order_approval.go` (submit, approve, reject, pending counts, `inPurchaseOrderTx`), `purchase_order_merge.go` (merge a draft into an open order), `purchase_order_audit.go` (audit entries, history, reason rules); the shared `inTx`, `audit` and `badRequest` helpers are in `helpers.go` |
+| Services | `backend/service/purchase_orders.go` (save, edit, list, get, close, move, receipt), `purchase_order_approval.go` (submit, approve, reject, pending counts, `inPurchaseOrderTx`), `purchase_order_merge.go` (merge a draft or an unreceived open order into an open order), `purchase_order_audit.go` (audit entries, history, reason rules); the shared `inTx`, `audit` and `badRequest` helpers are in `helpers.go` |
 | Repository | `backend/repository/purchase_orders.go`; SQL in `repository/query.go` |
 | Migrations | `000040_purchase_orders_and_suppliers`, `000041_audit_log`, `000042_purchase_order_approval`, `000043_purchase_order_permissions` |
 | Constants | `internal/constant/constant.go` (statuses, audit actions), `internal/constant/permissions.go` |
@@ -42,7 +42,7 @@ flowchart LR
 
 | Status | Set by | Meaning |
 |---|---|---|
-| `draft` | `createPurchaseOrder` for users without approve; `WithdrawPurchaseOrder` | Being written; any drafter can edit it |
+| `draft` | `createPurchaseOrder` for users without approve; `WithdrawPurchaseOrder`; `MergePurchaseOrder` (the kept order) | Being written; any drafter can edit it |
 | `pending_approval` | `SubmitPurchaseOrder` | A drafter is done; waiting for a manager. Can go back to `draft` |
 | `open` | `ApprovePurchaseOrder`, or `createPurchaseOrder` / `MovePurchaseOrderOutstanding` for approvers | Approved; can be sent and received against |
 | `partial` / `received` | `refreshPurchaseOrderStatusQuery` after receipts or edits | Some / all lines fully received |
@@ -70,7 +70,7 @@ The UI shows a closed order that received something as "partially filled" (`show
 |---|---|---|
 | Request | `POST /inventory/purchase-orders/:id/submit` \| `/withdraw` \| `/approve` \| `/reject` | `{version}`; reject also `{reason}` |
 | Gate | submit and withdraw: draft or approve; approve and reject: `RequirePermissions(all: purchaseorder:approve)` | Services re-check (`requireApprover`; submit and withdraw need `canWorkOnPurchaseOrders`, i.e. draft or approve) |
-| Service | `inPurchaseOrderTx` + `SubmitPurchaseOrder` / `ApprovePurchaseOrder` / `RejectPurchaseOrder` | Row lock and version check in one place. Submit: any drafter or approver, status `draft` (the audit entry names who submitted). Withdraw (`WithdrawPurchaseOrder`): any drafter or approver, status `pending_approval` → `draft`, audit `withdrawn`. Approve: draft or pending → `open`, sets `approved_by_id`, `approved_at`. Reject: draft or pending → `closed`, reason 3–300 chars (`normalizeAuditReason`) |
+| Service | `inPurchaseOrderTx` + `SubmitPurchaseOrder` / `ApprovePurchaseOrder` / `RejectPurchaseOrder` | Row lock and version check in one place. Submit: any drafter or approver, status `draft` (the audit entry names who submitted). Withdraw (`WithdrawPurchaseOrder`; the page shows **Pull back to draft** by `canWithdraw` and, for an open order, a confirm saying the approval is cleared): `pending_approval` → `draft` for any drafter or approver; `open` with every `received_quantity` 0 → `draft` for approvers only (403 for a drafter), through `RevertPurchaseOrderToDraftTx`, which clears `approved_by_id` and `approved_at`; any other status 409. Audit `withdrawn` with `status_before`. Approve: draft or pending → `open`, sets `approved_by_id`, `approved_at`. Reject: draft or pending → `closed`, reason 3–300 chars (`normalizeAuditReason`) |
 | Side effects | `audit_log` | `submitted`, `withdrawn`, `approved` or `rejected` |
 
 ### Close and move outstanding
@@ -83,16 +83,16 @@ The UI shows a closed order that received something as "partially filled" (`show
 | Side effects | `audit_log` | `closed` (with `abandoned` lines) or `moved` on the original plus `created` on the new order |
 | Response | close: empty; move: `{id}` of the new order | |
 
-### Merge a draft into an open order
+### Merge two orders
 
 | Step | Where | Detail |
 |---|---|---|
-| Request | `POST /inventory/purchase-orders/:id/merge` | `{version, draft_id, draft_version}`: the open order in the URL and the draft, each with the version the user saw |
-| Gate | route `mayApprove` | Service re-checks `canApprovePurchaseOrders` (403 otherwise): the merge undoes the approval of an order that may already be with the supplier, so a drafter cannot do it. The draft merged in can be anyone's |
-| Service | `MergePurchaseOrder` in `purchase_order_merge.go` | One transaction. Locks both orders, lower id first (no deadlock between two merges). Target must be `open` with every `received_quantity` 0 (409 otherwise, so `partial` is refused); source must be `draft` (409). Same order or no draft id: 400. Stale version on either: 409 `purchaseOrderChangedElsewhere` |
-| Rules | `planPurchaseOrderMerge` | Pure function. Same item = same product id, or for lines without a product the same name and manufacturer ignoring case; a typed line never matches a product line. A matched line keeps the higher quantity; notes join (`"; "` for lines, newline for the order). Draft-only lines are inserted. A joined note over 1000 (order) or 500 (line) characters is 400. The page's `mergePreview` mirrors this and must be kept in step |
-| Writes | repository | Target header (own supplier kept, joined note), line updates and inserts, `RevertPurchaseOrderToDraftTx` (status `draft`, `approved_by_id`/`approved_at` cleared, version bumped), `ClosePurchaseOrderTx` on the draft (closed, no PDF, like a rejected draft) |
-| Side effects | `audit_log` | `merged` on both orders: on the target `merged_purchase_order_id`, `status_before`, `added`, `raised` (name, from, to), and only when they apply `note` (from, to), `line_notes` (name, from, to) and `draft_supplier` (the draft's supplier name when it differs from the order's); on the draft `merged_into_purchase_order_id` |
+| Request | `POST /inventory/purchase-orders/:id/merge` | `{version, draft_id, draft_version}`: the open order kept in the URL and the order merged in (`draft_id`, named for history: it may be an open order), each with the version the user saw |
+| Gate | route `mayApprove` | Service re-checks `canApprovePurchaseOrders` (403 otherwise): the merge undoes the approval of an order that may already be with the supplier, so a drafter cannot do it. The order merged in can be anyone's |
+| Service | `MergePurchaseOrder` in `purchase_order_merge.go` | One transaction. Locks both orders, lower id first (no deadlock between two merges). Target must be `open` with every `received_quantity` 0 (409 otherwise, so `partial` is refused); source must be `draft`, or `open` with every `received_quantity` 0 (409 otherwise, `purchaseOrderMergeable`). Same order or no draft id: 400. Stale version on either: 409 `purchaseOrderChangedElsewhere` |
+| Rules | `planPurchaseOrderMerge` | Pure function. Same item = same product id, or for lines without a product the same name and manufacturer ignoring case; a typed line never matches a product line. A matched line keeps the higher quantity; notes join (`"; "` for lines, newline for the order). Lines only on the merged-in order are inserted. A joined note over 1000 (order) or 500 (line) characters is 400. The page's `mergePreview` mirrors this and must be kept in step |
+| Writes | repository | Target header (own supplier kept, joined note), line updates and inserts, `RevertPurchaseOrderToDraftTx` (status `draft`, `approved_by_id`/`approved_at` cleared, version bumped), `ClosePurchaseOrderTx` on the merged-in order (closed; a draft has no PDF, like a rejected draft, while an approved one keeps its unstamped PDF, like any order closed with nothing received) |
+| Side effects | `audit_log` | `merged` on both orders: on the target `merged_purchase_order_id`, `status_before`, `added`, `raised` (name, from, to), and only when they apply `note` (from, to), `line_notes` (name, from, to) and `draft_supplier` (the merged-in order's supplier name when it differs from the kept order's; the key name predates merging approved orders); on the merged-in order `merged_into_purchase_order_id` and `status_before` |
 | Response | `{id}` of the open order | |
 
 No migration: the retired draft uses the existing `closed` status.
@@ -184,7 +184,7 @@ These are candidates for the settings screen (T-093).
 - Close, move and edit each do their own lock-and-version check instead of `inPurchaseOrderTx` — T-067.
 - No costs or totals on orders — T-037.
 - Completed tab capped at 100 with no search or filters — T-069.
-- No withdraw or send-back on approvals; a rejected order shows as "closed" — T-089.
+- No send-back on approvals, and an order with received stock can't be pulled back; a rejected order shows as "closed" — T-089.
 - On-order quantities appear only inside the order editor, not on Products or Low Stock — T-053.
 - No supplier contact details, so the PDF is sent by hand outside the app — T-038.
 - Approvers are told about pending orders only by the polled badge and banner — T-103.

@@ -95,10 +95,11 @@ func planPurchaseOrderMerge(target, draft types.PurchaseOrder) (purchaseOrderMer
 	return plan, nil
 }
 
-// MergePurchaseOrder folds a draft into an open order that has received nothing. The open order
-// comes back as a draft, so it is approved again before it is sent, and the old draft is closed.
+// MergePurchaseOrder folds another order into an open order that has received nothing. The order
+// merged in is a draft (anyone's) or another open order that has received nothing. The kept order
+// comes back as a draft, so it is approved again before it is sent, and the merged one is closed.
 // Only a manager may do it: it undoes the approval of an order that may already be with the
-// supplier, which a drafter cannot do. The draft being merged may be anyone's.
+// supplier, which a drafter cannot do.
 func (s *inventoryService) MergePurchaseOrder(
 	ctx context.Context, id int, req types.MergePurchaseOrderRequest, userID int,
 ) error {
@@ -106,7 +107,7 @@ func (s *inventoryService) MergePurchaseOrder(
 		return httperror.Forbidden("only a manager can merge purchase orders", nil)
 	}
 	if req.DraftID <= 0 || req.DraftID == id {
-		return badRequest("choose a different draft to merge")
+		return badRequest("choose a different order to merge")
 	}
 	return s.inTx(ctx, "failed to merge purchase orders", func(tx *sqlx.Tx) error {
 		// Lock the lower id first so two merges touching the same orders cannot deadlock.
@@ -127,11 +128,13 @@ func (s *inventoryService) MergePurchaseOrder(
 		}
 		if target.Status != constant.PurchaseOrderOpen || purchaseOrderHasReceipts(target) {
 			return conflict(
-				"only an open order with nothing received can have a draft merged into it",
+				"only an open order with nothing received can have another order merged into it",
 			)
 		}
-		if draft.Status != constant.PurchaseOrderDraft {
-			return conflict("only a draft can be merged into another order")
+		if !purchaseOrderMergeable(draft) {
+			return conflict(
+				"only a draft, or an open order with nothing received, can be merged into another order",
+			)
 		}
 		plan, err := planPurchaseOrderMerge(target, draft)
 		if err != nil {
@@ -158,7 +161,7 @@ func (s *inventoryService) MergePurchaseOrder(
 			return httperror.ServerError("failed to return the order to a draft", err)
 		}
 		if err = s.repo.ClosePurchaseOrderTx(ctx, tx, draft.ID); err != nil {
-			return httperror.ServerError("failed to close the merged draft", err)
+			return httperror.ServerError("failed to close the merged order", err)
 		}
 
 		raised := make([]map[string]any, 0, len(plan.updates))
@@ -189,8 +192,8 @@ func (s *inventoryService) MergePurchaseOrder(
 		if len(lineNotes) > 0 {
 			onTarget["line_notes"] = lineNotes
 		}
-		// The draft's lines now sit on the open order's supplier; keep a trace of who they were
-		// written for.
+		// The merged-in order's lines now sit on the kept order's supplier; keep a trace of who
+		// they were written for (the key keeps its old name so older entries read the same).
 		draftSupplier := strings.TrimSpace(draft.Supplier)
 		targetSupplier := strings.TrimSpace(target.Supplier)
 		if draftSupplier != "" && !strings.EqualFold(draftSupplier, targetSupplier) {
@@ -200,9 +203,22 @@ func (s *inventoryService) MergePurchaseOrder(
 		if err != nil {
 			return err
 		}
-		onDraft := map[string]any{"merged_into_purchase_order_id": target.ID}
+		onDraft := map[string]any{
+			"merged_into_purchase_order_id": target.ID,
+			"status_before":                 draft.Status,
+		}
 		return s.auditPurchaseOrder(ctx, tx, userID, draft.ID, constant.AuditMerged, "", onDraft)
 	})
+}
+
+// purchaseOrderMergeable reports whether an order can be folded into another: a draft, or an
+// approved order that has received nothing (it is closed by the merge, so nothing it received may
+// be left on it).
+func purchaseOrderMergeable(order types.PurchaseOrder) bool {
+	if order.Status == constant.PurchaseOrderDraft {
+		return true
+	}
+	return order.Status == constant.PurchaseOrderOpen && !purchaseOrderHasReceipts(order)
 }
 
 // purchaseOrderHasReceipts reports whether any line has received stock.
