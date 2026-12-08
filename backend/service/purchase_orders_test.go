@@ -1298,9 +1298,11 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 				constant.PurchaseOrderReceived, constant.PurchaseOrderClosed,
 			} {
 				repo.order = draft(status, own)
-				requireHTTPStatus(
-					t, svc.WithdrawPurchaseOrder(approverContext(), 1, 1, 8), http.StatusConflict,
-				)
+				for _, ctx := range []context.Context{drafterContext(), approverContext()} {
+					requireHTTPStatus(
+						t, svc.WithdrawPurchaseOrder(ctx, 1, 1, 8), http.StatusConflict,
+					)
+				}
 			}
 			if repo.statusSet != "" || repo.commits != 0 || len(repo.reverted) != 0 {
 				t.Fatalf(

@@ -87,7 +87,7 @@ Use this when two orders cover the same need: a new draft started while another 
 2. Choose the order to merge. The list marks each one "draft" or "approved". A preview lists each item: added from the other order, raised to its quantity, or kept as it is.
 3. Click **Merge**, then confirm.
 
-What happens: if both orders list the same item, the **higher** quantity is kept (the two are not added together). Items only on the draft are added. The notes of both orders are kept. The order keeps its own supplier; if the other order names a different one, the screen warns you first.
+What happens: if both orders list the same item, the **higher** quantity is kept (the two are not added together). Items only on the other order are added. The notes of both orders are kept. The order keeps its own supplier; if the other order names a different one, the screen warns you first.
 
 Only a manager can do this, because it takes an approved order back to a draft. The draft being merged can be anyone's. The kept order then **goes back to a draft** and has to be approved again before it is sent. The order you merged in is closed. Activity on both orders records the merge. If either order was changed by someone else while you were choosing, you'll be told and nothing is merged.
 

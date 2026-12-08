@@ -1156,7 +1156,7 @@ async function withdrawOrder(o) {
   const answer = await confirm({
     title: `Pull ${orderNumber(o.id)} back to a draft?`,
     message: approved
-      ? "Its approval is cleared: it can't be received against until it is approved again. If it was already sent to the supplier, tell them it has changed."
+      ? "Its approval is cleared: it can't be received against until it is approved again, and a delivery being entered against it now won't save. If it was already sent to the supplier, tell them it has changed."
       : "It leaves the managers' approval list. You or anyone else can then edit it and submit it again.",
     confirmLabel: "Pull back to draft",
     busyLabel: "Pulling back...",
@@ -1320,7 +1320,7 @@ async function mergeDraftIn(o) {
     message:
       draft.status === "draft"
         ? `${orderNumber(o.id)} goes back to a draft and needs approval again. ${orderNumber(draft.id)} is closed.`
-        : `${orderNumber(o.id)} goes back to a draft and needs approval again. ${orderNumber(draft.id)} is approved and will be closed: if it was already sent to the supplier, tell them it is cancelled.`,
+        : `${orderNumber(o.id)} goes back to a draft and needs approval again. ${orderNumber(draft.id)} is approved and will be closed, so a delivery being entered against it now won't save: if it was already sent to the supplier, tell them it is cancelled.`,
     confirmLabel: "Merge",
     busyLabel: "Merging...",
     cancelLabel: "Cancel",
