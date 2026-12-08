@@ -400,7 +400,7 @@
               </Button>
               <Button v-if="canMergeInto(o)" variant="outline" size="sm" :disabled="acting === o.id" @click="startMerge(o)">
                 <GitMerge :size="14" class="mr-1.5" />
-                Merge a draft in
+                Merge another order in
               </Button>
               <Button
                 v-if="canManageActive(o) && totals(o).outstanding"
@@ -467,25 +467,26 @@
 
           <div v-if="mergeTarget === o.id" class="mt-3 space-y-2 rounded-md border border-dashed border-border p-3 text-sm">
             <p class="text-muted-foreground">
-              Fold a draft into this order. This order goes back to a draft and needs approval again, and the draft you pick is
-              closed. If both list the same item, the higher quantity is kept.
+              Fold a draft, or another approved order that has received nothing, into this order. This order goes back to a
+              draft and needs approval again, and the order you pick is closed. If both list the same item, the higher
+              quantity is kept.
             </p>
-            <p v-if="mergeLoading" class="text-muted-foreground">Loading drafts...</p>
-            <p v-else-if="!mergeDrafts.length">There are no drafts to merge.</p>
+            <p v-if="mergeLoading" class="text-muted-foreground">Loading orders...</p>
+            <p v-else-if="!mergeDrafts.length">There are no orders to merge.</p>
             <template v-else>
               <select
                 v-model.number="mergeDraftId"
                 class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm md:max-w-sm"
-                aria-label="Draft to merge"
+                aria-label="Order to merge"
               >
-                <option :value="0" disabled>Choose a draft</option>
+                <option :value="0" disabled>Choose an order</option>
                 <option v-for="d in mergeDrafts" :key="d.id" :value="d.id">
-                  {{ orderNumber(d.id) }}{{ d.supplier ? ` · ${d.supplier}` : "" }} · {{ d.items.length }} item{{ d.items.length === 1 ? "" : "s" }}
+                  {{ orderNumber(d.id) }} · {{ d.status === "draft" ? "draft" : "approved" }}{{ d.supplier ? ` · ${d.supplier}` : "" }} · {{ d.items.length }} item{{ d.items.length === 1 ? "" : "s" }}
                 </option>
               </select>
               <template v-if="chosenDraft">
                 <p v-if="supplierDiffers(o, chosenDraft)" class="text-xs text-amber-700 dark:text-amber-300">
-                  The draft names {{ chosenDraft.supplier }}. The merged order stays with {{ o.supplier || "no supplier" }}.
+                  {{ orderNumber(chosenDraft.id) }} names {{ chosenDraft.supplier }}. The merged order stays with {{ o.supplier || "no supplier" }}.
                 </p>
                 <p v-if="mergeJoinsNotes(o, chosenDraft)" class="text-xs text-muted-foreground">
                   The notes of the two orders will be joined, and so will the notes on items that are on both.
@@ -753,7 +754,7 @@ const mergeTarget = ref(null);
 const mergeDrafts = ref([]);
 const mergeDraftId = ref(0);
 const mergeLoading = ref(false);
-// How many drafts exist, so "Merge a draft in" is offered only when there is one to merge. null
+// How many drafts exist, so "Merge another order in" is offered only when there is one to merge. null
 // means not known (not loaded yet, or the list failed): the button shows and the panel says.
 const draftCount = ref(null);
 const merging = ref(false);
@@ -897,19 +898,25 @@ function canSubmit(o) {
   return o.status === "draft" && (canDraft.value || canApprove.value);
 }
 
-function canWithdraw(o) {
-  return o.status === "pending_approval" && (canDraft.value || canApprove.value);
+// An approved order that has received nothing: it can still be pulled back to a draft, merged into
+// another order, or have another merged into it.
+function isUnreceivedOpen(o) {
+  return o.status === "open" && o.items.every((i) => i.received_quantity === 0);
 }
 
-// A draft can be folded into an open order that has received nothing: that order goes back to a
-// draft, so it is approved again before it is sent. That undoes an approval, so managers only.
+// A submitted order is pulled back by anyone who submits; an approved one that has received nothing
+// only by a manager, because it clears the approval.
+function canWithdraw(o) {
+  if (o.status === "pending_approval") return canDraft.value || canApprove.value;
+  return isUnreceivedOpen(o) && canApprove.value;
+}
+
+// A draft, or another approved order that has received nothing, can be folded into an open order
+// that has received nothing: that order goes back to a draft, so it is approved again before it is
+// sent. That undoes an approval, so managers only.
 function canMergeInto(o) {
-  return (
-    o.status === "open" &&
-    o.items.every((i) => i.received_quantity === 0) &&
-    canApprove.value &&
-    draftCount.value !== 0
-  );
+  if (!isUnreceivedOpen(o) || !canApprove.value) return false;
+  return draftCount.value !== 0 || orders.value.some((other) => other.id !== o.id && isUnreceivedOpen(other));
 }
 
 async function loadDraftCount() {
@@ -1041,7 +1048,7 @@ function eventLines(e) {
   } else if (e.action === "submitted") {
     lines.push("Submitted for approval");
   } else if (e.action === "withdrawn") {
-    lines.push("Pulled back to a draft");
+    lines.push(d.status_before === "open" ? "Pulled back to a draft (approval cleared)" : "Pulled back to a draft");
   } else if (e.action === "approved") {
     lines.push("Approved and opened");
   } else if (e.action === "rejected") {
@@ -1058,7 +1065,7 @@ function eventLines(e) {
       lines.push(`${orderNumber(d.merged_purchase_order_id)} merged in (${added} item${added === 1 ? "" : "s"} added, ${raised} quantit${raised === 1 ? "y" : "ies"} raised). Back to a draft`);
       if (d.note) lines.push("Order note changed");
       for (const n of d.line_notes || []) lines.push(`${n.name}: note changed`);
-      if (d.draft_supplier) lines.push(`The merged draft was for ${d.draft_supplier}`);
+      if (d.draft_supplier) lines.push(`The merged order was for ${d.draft_supplier}`);
     }
   } else if (e.action === "moved") {
     lines.push(`Outstanding items moved to ${orderNumber(d.to_purchase_order_id)} (${d.supplier.from || "none"} → ${d.supplier.to})`);
@@ -1142,14 +1149,18 @@ async function submitOrder(o) {
   }
 }
 
-// Takes a submitted order back to a draft, so a mistake can be fixed without a manager rejecting it.
+// Takes a submitted order back to a draft, so a mistake can be fixed without a manager rejecting it,
+// or an approved order that has received nothing, so it can be changed or merged and approved again.
 async function withdrawOrder(o) {
+  const approved = o.status === "open";
   const answer = await confirm({
     title: `Pull ${orderNumber(o.id)} back to a draft?`,
-    message: "It leaves the managers' approval list. You or anyone else can then edit it and submit it again.",
+    message: approved
+      ? "Its approval is cleared: it can't be received against until it is approved again, and a delivery being entered against it now won't save. If it was already sent to the supplier, tell them it has changed."
+      : "It leaves the managers' approval list. You or anyone else can then edit it and submit it again.",
     confirmLabel: "Pull back to draft",
     busyLabel: "Pulling back...",
-    cancelLabel: "Keep it submitted",
+    cancelLabel: approved ? "Keep it approved" : "Keep it submitted",
     run: async () => {
       acting.value = o.id;
       try {
@@ -1277,11 +1288,17 @@ async function startMerge(o) {
   mergeTarget.value = o.id;
   mergeLoading.value = true;
   try {
-    const r = await fetch(`${API}/inventory/purchase-orders?view=drafts`);
-    if (!r.ok) throw new Error(await apiError(r, "Could not load the drafts."));
-    const all = (await r.json()) || [];
+    const responses = await Promise.all(
+      ["drafts", "active"].map((view) => fetch(`${API}/inventory/purchase-orders?view=${view}`)),
+    );
+    const failed = responses.find((r) => !r.ok);
+    if (failed) throw new Error(await apiError(failed, "Could not load the orders."));
+    const [drafts, active] = await Promise.all(responses.map(async (r) => (await r.json()) || []));
     if (mine === mergeRequest && mergeTarget.value === o.id) {
-      mergeDrafts.value = all.filter((d) => d.status === "draft" && d.id !== o.id);
+      mergeDrafts.value = [
+        ...drafts.filter((d) => d.status === "draft"),
+        ...active.filter((d) => isUnreceivedOpen(d)),
+      ].filter((d) => d.id !== o.id);
     }
   } catch (e) {
     if (mine === mergeRequest) {
@@ -1300,7 +1317,10 @@ async function mergeDraftIn(o) {
   let staleMessage = "";
   const answer = await confirm({
     title: `Merge ${orderNumber(draft.id)} into ${orderNumber(o.id)}?`,
-    message: `${orderNumber(o.id)} goes back to a draft and needs approval again. ${orderNumber(draft.id)} is closed.`,
+    message:
+      draft.status === "draft"
+        ? `${orderNumber(o.id)} goes back to a draft and needs approval again. ${orderNumber(draft.id)} is closed.`
+        : `${orderNumber(o.id)} goes back to a draft and needs approval again. ${orderNumber(draft.id)} is approved and will be closed, so a delivery being entered against it now won't save: if it was already sent to the supplier, tell them it is cancelled.`,
     confirmLabel: "Merge",
     busyLabel: "Merging...",
     cancelLabel: "Cancel",

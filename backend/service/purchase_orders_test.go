@@ -1294,19 +1294,72 @@ func TestPurchaseOrderApprovalRules(t *testing.T) {
 				t, svc.WithdrawPurchaseOrder(drafterContext(), 1, 5, 8), http.StatusConflict,
 			)
 			for _, status := range []string{
-				constant.PurchaseOrderDraft, constant.PurchaseOrderOpen, constant.PurchaseOrderClosed,
+				constant.PurchaseOrderDraft, constant.PurchaseOrderPartial,
+				constant.PurchaseOrderReceived, constant.PurchaseOrderClosed,
 			} {
 				repo.order = draft(status, own)
-				requireHTTPStatus(
-					t, svc.WithdrawPurchaseOrder(drafterContext(), 1, 1, 8), http.StatusConflict,
-				)
+				for _, ctx := range []context.Context{drafterContext(), approverContext()} {
+					requireHTTPStatus(
+						t, svc.WithdrawPurchaseOrder(ctx, 1, 1, 8), http.StatusConflict,
+					)
+				}
 			}
-			if repo.statusSet != "" || repo.commits != 0 {
+			if repo.statusSet != "" || repo.commits != 0 || len(repo.reverted) != 0 {
 				t.Fatalf(
 					"a refused pull back must write nothing (status %q, commits %d)",
 					repo.statusSet,
 					repo.commits,
 				)
+			}
+		},
+	)
+
+	unreceived := func() types.PurchaseOrder {
+		order := draft(constant.PurchaseOrderOpen, own)
+		for i := range order.Items {
+			order.Items[i].ReceivedQuantity = 0
+		}
+		return order
+	}
+
+	t.Run(
+		"a manager pulls an approved order with nothing received back to a draft",
+		func(t *testing.T) {
+			repo := &fakePurchaseOrderRepo{order: unreceived()}
+			if err := NewInventoryService(repo).WithdrawPurchaseOrder(
+				approverContext(), 1, 1, 8,
+			); err != nil {
+				t.Fatal(err)
+			}
+			// Reverting clears the approval, so the order is approved again before it is sent.
+			if len(repo.reverted) != 1 || repo.reverted[0] != 1 || repo.statusSet != "" {
+				t.Fatalf(
+					"expected the approval reverted, got reverted %v status %q",
+					repo.reverted, repo.statusSet,
+				)
+			}
+			if repo.commits != 1 || len(repo.audit) != 1 ||
+				repo.audit[0].Action != constant.AuditWithdrawn ||
+				!strings.Contains(string(repo.audit[0].Details), `"status_before":"open"`) {
+				t.Fatalf("expected one commit and a withdrawn entry, got %+v", repo.audit)
+			}
+		},
+	)
+
+	t.Run(
+		"an approved order is pulled back only by a manager and only before anything arrives",
+		func(t *testing.T) {
+			repo := &fakePurchaseOrderRepo{order: unreceived()}
+			svc := NewInventoryService(repo)
+			requireHTTPStatus(
+				t, svc.WithdrawPurchaseOrder(drafterContext(), 1, 1, 8), http.StatusForbidden,
+			)
+			repo.order = draft(constant.PurchaseOrderOpen, own) // a line has received stock
+			requireHTTPStatus(
+				t, svc.WithdrawPurchaseOrder(approverContext(), 1, 1, 8), http.StatusConflict,
+			)
+			if len(repo.reverted) != 0 || repo.statusSet != "" || repo.commits != 0 {
+				t.Fatalf("a refused pull back must write nothing, got %+v", repo)
 			}
 		},
 	)

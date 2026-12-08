@@ -1103,6 +1103,78 @@ func TestMergeRefusesAnOrderWithReceivedStock(t *testing.T) {
 	}
 }
 
+func TestMergeTwoApprovedOrders(t *testing.T) {
+	f := newFixture(t)
+	alpha, beta := f.product(t, "Alpha"), f.product(t, "Beta")
+	kept := f.order(t, "Emzor",
+		types.PurchaseOrderItem{ProductID: &alpha, Name: "Alpha", Quantity: 10},
+	)
+	other := f.order(t, "Emzor",
+		types.PurchaseOrderItem{ProductID: &alpha, Name: "Alpha", Quantity: 4},
+		types.PurchaseOrderItem{ProductID: &beta, Name: "Beta", Quantity: 6},
+	)
+
+	if err := f.merge(kept, other); err != nil {
+		t.Fatal(err)
+	}
+
+	merged := f.get(t, kept.ID)
+	if merged.Status != constant.PurchaseOrderDraft || merged.ApprovedAt != nil {
+		t.Fatalf("the kept order should be an unapproved draft, got %s %v",
+			merged.Status, merged.ApprovedAt)
+	}
+	if got := quantities(merged); len(got) != 2 || got["Alpha"] != 10 || got["Beta"] != 6 {
+		t.Fatalf("expected Alpha 10 and Beta 6, got %v", got)
+	}
+	if closed := f.get(t, other.ID); closed.Status != constant.PurchaseOrderClosed {
+		t.Fatalf("the merged order should be closed, got %s", closed.Status)
+	}
+}
+
+func TestPullBackApprovedOrder(t *testing.T) {
+	f := newFixture(t)
+	alpha := f.product(t, "Alpha")
+	order := f.order(t, "Emzor",
+		types.PurchaseOrderItem{ProductID: &alpha, Name: "Alpha", Quantity: 10},
+	)
+	drafter := asUser(constant.DraftPurchaseOrderPermissionKey)
+	if err := f.svc.WithdrawPurchaseOrder(
+		drafter, order.ID, order.Version, f.uid,
+	); status(err) != http.StatusForbidden {
+		t.Fatalf("a drafter must not pull back an approved order, got %v", err)
+	}
+
+	if err := f.svc.WithdrawPurchaseOrder(f.ctx, order.ID, order.Version, f.uid); err != nil {
+		t.Fatal(err)
+	}
+	got := f.get(t, order.ID)
+	if got.Status != constant.PurchaseOrderDraft || got.ApprovedAt != nil || got.ApprovedBy != "" {
+		t.Fatalf("expected an unapproved draft, got %s %v %q",
+			got.Status, got.ApprovedAt, got.ApprovedBy)
+	}
+	n := f.count(t, `SELECT count(*) FROM audit_log
+		WHERE entity_type = 'purchase_order' AND entity_id = $1 AND action = 'withdrawn'
+		AND details->>'status_before' = 'open'`, order.ID)
+	if n != 1 {
+		t.Fatalf("expected one withdrawn audit entry from open, got %d", n)
+	}
+
+	// Received stock keeps an order approved.
+	received := f.order(t, "Emzor",
+		types.PurchaseOrderItem{ProductID: &alpha, Name: "Alpha", Quantity: 10},
+	)
+	line := types.ReceiveItem{ID: alpha, PurchaseOrderItemID: received.Items[0].ID, Quantity: 2}
+	if err := f.receive("k1", "Emzor", received.ID, line); err != nil {
+		t.Fatal(err)
+	}
+	received = f.get(t, received.ID)
+	if err := f.svc.WithdrawPurchaseOrder(
+		f.ctx, received.ID, received.Version, f.uid,
+	); status(err) != http.StatusConflict {
+		t.Fatalf("expected 409 for an order with received stock, got %v", err)
+	}
+}
+
 func TestConcurrentMergesOfOneDraftCommitOnce(t *testing.T) {
 	f := newFixture(t)
 	alpha, beta := f.product(t, "Alpha"), f.product(t, "Beta")

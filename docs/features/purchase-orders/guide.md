@@ -9,7 +9,7 @@ Purchase orders are how the shop plans what to reorder. An order is built from c
 | Role | Can do |
 |---|---|
 | Cashier | Start an order, edit any draft (their own or a colleague's), submit any draft for approval, pull a submitted order back to a draft. Sees everyone's orders, so nobody writes the same order twice. |
-| Manager, Admin | Everything a cashier can, plus: edit any draft or open order, approve or reject, export the PDF to send, receive deliveries against an order, close an order, merge a draft into an open order, and move what's still outstanding to another supplier. Sees everyone's orders. |
+| Manager, Admin | Everything a cashier can, plus: edit any draft or open order, approve or reject, export the PDF to send, receive deliveries against an order, close an order, pull an approved order that has received nothing back to a draft, merge two orders, and move what's still outstanding to another supplier. Sees everyone's orders. |
 
 Anyone without either permission sees "You do not have permission to use purchase orders. Ask an administrator for access."
 
@@ -72,17 +72,24 @@ The PDF shows the order number (for example PO-00012), the supplier, the date, a
 - **Move outstanding** sends the undelivered quantities to a different supplier. Choose the new supplier and a reason, then click **Move outstanding**. The original order is closed with what it received, and a new order is created for the rest.
 - **Close order** stops waiting for the remaining units ("Stop waiting for the remaining *N* units?"). An order with nothing received shows **Cancel order** instead. Both need a reason.
 
-### Merge a draft into an open order (manager)
+### Pull an approved order back to a draft (manager)
 
-Use this when you started a new draft while another order was still waiting, for example after **Move outstanding** has created an order that hasn't been sent yet. It puts the two together so you send one order.
+Use this when an approved order needs changing before anything has arrived, or so it can be merged into another order.
 
-1. On the open order, click **Merge a draft in**. The button shows only on an order that is open and has nothing received yet, and only while at least one draft exists.
-2. Choose the draft. A preview lists each item: added from the draft, raised to the draft's quantity, or kept as it is.
+1. On the open order, click **Pull back to draft**. The button shows only to managers, and only while nothing has been received against the order.
+2. Confirm. The order becomes a draft and its approval is cleared: it can't be received against until it is approved again. If you already sent it to the supplier, tell them it has changed.
+
+### Merge two orders (manager)
+
+Use this when two orders cover the same need: a new draft started while another order was still waiting (for example after **Move outstanding** has created an order that hasn't been sent yet), or two approved orders that should go out as one. It puts the two together so you send one order.
+
+1. On the open order you want to keep, click **Merge another order in**. The button shows only on an order that is open and has nothing received yet, and only while there is a draft, or another open order with nothing received, to merge.
+2. Choose the order to merge. The list marks each one "draft" or "approved". A preview lists each item: added from the other order, raised to its quantity, or kept as it is.
 3. Click **Merge**, then confirm.
 
-What happens: if both orders list the same item, the **higher** quantity is kept (the two are not added together). Items only on the draft are added. The notes of both orders are kept. The order keeps its own supplier; if the draft names a different one, the screen warns you first.
+What happens: if both orders list the same item, the **higher** quantity is kept (the two are not added together). Items only on the other order are added. The notes of both orders are kept. The order keeps its own supplier; if the other order names a different one, the screen warns you first.
 
-Only a manager can do this, because it takes an approved order back to a draft. The draft being merged can be anyone's. The open order then **goes back to a draft** and has to be submitted and approved again before it is sent. The draft you merged is closed. Activity on both orders records the merge. If either order was changed by someone else while you were choosing, you'll be told and nothing is merged.
+Only a manager can do this, because it takes an approved order back to a draft. The draft being merged can be anyone's. The kept order then **goes back to a draft** and has to be approved again before it is sent. The order you merged in is closed. Activity on both orders records the merge. If either order was changed by someone else while you were choosing, you'll be told and nothing is merged.
 
 ### Look at an order
 
@@ -119,7 +126,7 @@ Click **View** for the full list of items with Ordered, Received and Outstanding
 
 ## Questions people ask
 
-**I submitted the wrong quantities. Can I fix them?** Yes, until a manager approves it: click **Pull back to draft** on the card, fix the quantities and submit again. The pull back and the second submit are both in the order's activity. If it is already approved, ask a manager.
+**I submitted the wrong quantities. Can I fix them?** Yes, until a manager approves it: click **Pull back to draft** on the card, fix the quantities and submit again. The pull back and the second submit are both in the order's activity. If it is already approved, ask a manager: while nothing has been received against it, a manager can pull it back to a draft too.
 
 **Can I send the order to the supplier before it's approved?** A draft's PDF is stamped DRAFT. Wait for approval, then send the approved PDF.
 

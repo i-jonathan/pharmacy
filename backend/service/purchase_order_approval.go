@@ -62,9 +62,11 @@ func (s *inventoryService) SubmitPurchaseOrder(ctx context.Context, id, version,
 	)
 }
 
-// WithdrawPurchaseOrder takes a submitted order back to a draft, so a mistake found after
-// submitting can be fixed without asking a manager to reject the order. Anyone who can submit can
-// pull it back; approval is the point after which only managers act.
+// WithdrawPurchaseOrder takes an order back to a draft. A submitted order can be pulled back by
+// anyone who can submit, so a mistake found after submitting is fixed without asking a manager to
+// reject it. An approved order that has received nothing can be pulled back only by a manager,
+// since approval is the point after which only managers act; its approval is cleared, so it is
+// approved again before it is sent.
 func (s *inventoryService) WithdrawPurchaseOrder(
 	ctx context.Context,
 	id, version, userID int,
@@ -77,14 +79,25 @@ func (s *inventoryService) WithdrawPurchaseOrder(
 		id,
 		version,
 		func(tx *sqlx.Tx, order types.PurchaseOrder) error {
-			if order.Status != constant.PurchaseOrderPending {
+			var err error
+			switch {
+			case order.Status == constant.PurchaseOrderPending:
+				err = s.repo.SetPurchaseOrderStatusTx(ctx, tx, id, constant.PurchaseOrderDraft)
+			case order.Status == constant.PurchaseOrderOpen && !purchaseOrderHasReceipts(order):
+				if !canApprovePurchaseOrders(ctx) {
+					return httperror.Forbidden(
+						"only a manager can pull an approved order back to a draft", nil,
+					)
+				}
+				err = s.repo.RevertPurchaseOrderToDraftTx(ctx, tx, id)
+			default:
 				return httperror.NewHttpError(
 					http.StatusConflict,
-					"only a submitted order can be pulled back to a draft",
+					"only a submitted order, or an approved one that has received nothing, "+
+						"can be pulled back to a draft",
 					nil,
 				)
 			}
-			err := s.repo.SetPurchaseOrderStatusTx(ctx, tx, id, constant.PurchaseOrderDraft)
 			if err != nil {
 				return httperror.ServerError("failed to pull back purchase order", err)
 			}
