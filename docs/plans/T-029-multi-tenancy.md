@@ -35,12 +35,17 @@ one database per pharmacy (git history has the earlier version).
 - The session cookie holds `user_id`, `session_id` and `expires_at`, signed with one
   `SESSION_SECRET`. With a database per pharmacy, pharmacy B's database can hold a session row
   with the same ids as one of A's. A cookie copied from `a.<domain>` to `b.<domain>` would then
-  pass the signature check and could match a B session. The cookie must carry the tenant, and
-  `Auth` must compare it with the host. `code`
+  pass the signature check and could match a B session. Hence separate cookie keys per pharmacy
+  (see Design → Cookies per pharmacy). `code`
 - Migrations are not in the program: they run with the `migrate` CLI (`Makefile:11-12`), the
   Docker image ships only `/main` (`Dockerfile:30`), and `internal/testdb` applies the SQL files
   with its own runner. Creating and upgrading pharmacy databases from the server needs them
   embedded. `code`
+- No migration uses `CONCURRENTLY` or its own `BEGIN`/`COMMIT`. Postgres runs a multi-statement
+  file sent as one query in a single transaction, so a failed migration rolls back whole.
+  `code` / `model`
+- Sign-in lockout (T-150, not built) is planned per username. Usernames repeat across pharmacies.
+  `code` (board)
 - `/ws`, `/healthz` and `/readyz` are routed before the middleware stack (`main.go:248-255`), and
   `/readyz` pings the one store's pool (`main.go:245`). `code`
 - One `SESSION_SECRET` signs session cookies, and the CSRF key falls back to it. A token or cookie
@@ -111,11 +116,19 @@ T-161 and T-167 follow from it.
 ## Design (to be built by the cards below)
 - **Control database** (multi mode only, `CONTROL_DATABASE_URL`). It holds `tenant (id, slug
   unique, name, status, db_name, db_host, schema_version, created_at)`, and later the operator's
-  users and audit trail (T-034) and plans and billing (T-033). It holds no pharmacy data.
+  users and audit trail (T-034) and plans and billing (T-033). It holds no pharmacy data. It has
+  its own migrations (a separate embedded folder), applied by `pharmacy migrate --control`.
+- **Pharmacy names in the address** (T-168): the slug is lowercase letters, digits and hyphens,
+  3–40 characters, and not a reserved name (`admin`, `www`, `api`, `app`, `static`, `mail`,
+  `status`, `help`). It is fixed once created, because changing it breaks bookmarks, sign-ins
+  and saved tills.
+- **Wildcard DNS and certificate** (T-170, T-174): `*.<domain>` points at the server, with a
+  wildcard TLS certificate. Let's Encrypt issues wildcards only through the DNS challenge, so the
+  DNS provider needs an API. `model`
 - **Pharmacy databases:** one per pharmacy, named `pharmacy_<id>`, built by the same migrations
   as today. They start on one Postgres server, and `db_host` lets a pharmacy move to another
   server later.
-- **Migrations in the binary** (T-168): the migrations are embedded (`embed.FS`) and applied by a
+- **Migrations** (T-168, T-172). In the binary: the migrations are embedded (`embed.FS`) and applied by a
   Go runner, golang-migrate as a library. It reads and writes the same `schema_migrations` table
   as the CLI, so existing databases keep their version. `pharmacy migrate` replaces
   `make migrate-up` (kept as a wrapper), and the server knows the version it expects.
@@ -159,14 +172,28 @@ T-161 and T-167 follow from it.
 - **In-memory state** (T-171): the WebSocket hub keys clients by `(tenant, stockTakingId)` and
   checks the stock taking exists in that pharmacy's database before upgrading. The access cache
   keys by `(tenant, session id)`. Any future in-memory map keyed by an id includes the tenant.
-- **Migrations** (T-172): `pharmacy migrate --all` migrates each pharmacy's database in turn,
-  records each one's version in the control database, and can be run again to resume after a
-  failure. A pharmacy whose database is behind the version the server expects is refused with "being
-  updated" (503) instead of being served with the wrong schema. Deploys run the migrations first,
-  so a migration must work with both the old and the new server ("expand, then contract").
+  - **Every pharmacy** (T-172): `pharmacy migrate --all` migrates each pharmacy's database in
+    turn and **stops at the first failure**. A failing migration is usually wrong in itself, and
+    carrying on would spread it. A rerun resumes. The version is copied to the control database
+    for the operator view only.
+  - **Version check:** each pharmacy's own `schema_migrations` is the truth. A database *behind*
+    the server's version, or marked dirty, is refused with "being updated" (503). A database
+    *ahead* is served, because the old server keeps running while a deploy migrates.
+  - **Deploy order:** migrate every database, then roll out the new server. Every migration must
+    work with both the old and the new server ("expand, then contract"); a migration never uses
+    `CONCURRENTLY` (it can't run in the file's transaction) without a card saying how.
 - **Database users (hosted):** the app connects as an ordinary user (not a superuser), with
   rights on the pharmacy databases. Provisioning uses its own user with `CREATEDB`, and backups
   (T-161) use one that can read every database. On-prem keeps today's single login.
+- **Data outside the database:**
+  - uploads (T-030's logo, later ones) are stored under a folder or bucket prefix per pharmacy,
+    and included in that pharmacy's backup, export and deletion
+  - `app.log` lines name the pharmacy (T-163)
+- **Anything keyed by a username or id across requests** includes the pharmacy, e.g. sign-in
+  lockout (T-150) counts failures per (pharmacy, username), so nobody can lock out another
+  pharmacy's "admin".
+- **Moving an on-prem shop in** (T-175): restore its dump with `--no-owner` as the migration
+  user, apply the grants, add the control-database row, migrate to the current version.
 - **Background work:** the on-prem backup schedule is unchanged. In multi mode it is off and
   T-161 backs up each database daily, plus point-in-time recovery for the whole server. Session
   clean-up already runs inside a sign-in request, so it uses that pharmacy's database.
@@ -190,8 +217,9 @@ T-161 and T-167 follow from it.
     `ctx`), and no tenant in multi mode refuses
   - a cookie from A presented on B's host is signed out
   - hub and access cache with the same ids in two pharmacies
-  - migration runner: one database failing leaves the others migrated, and a rerun finishes it
-  - a database behind the expected version is refused
+  - migration runner: it stops at the first failing database, and a rerun finishes the rest
+  - a database behind the expected version, or dirty, is refused; one ahead is served
+  - slug rules: reserved and badly formed names are refused
   - provisioning cleans up after a failure, and the app user can use a table added by a later
     migration
   - a cookie or CSRF token from A fails the signature check at B
@@ -221,13 +249,27 @@ One commit per design revision, after the owner confirms.
 | T-171 | Per-pharmacy live updates and caches | P0 | T-170 |
 | T-172 | Migrate every pharmacy's database | P0 | T-168 |
 | T-173 | Custom domains for a pharmacy (TLS per domain) | P2 | T-170 |
-| T-174 | Choose hosting provider and region (NDPA) | P0 | — (owner's decision) |
+| T-174 | Choose hosting provider and region (NDPA; DNS with an API for wildcard certificates) | P0 | — (owner's decision) |
+| T-175 | Import an on-prem shop into hosting | P2 | T-168, T-172 |
 
-After the second review: T-168 embeds the migrations and sets grants; T-169 caps connections;
-T-170 covers `/ws`, `/readyz` and per-pharmacy cookie keys; T-032 verifies before creating a
-database; T-161 covers restore and erasure. All are in the SaaS platform group. T-032 depends on T-031, T-170, T-171, T-172 and T-174; T-033
-on T-168; T-034 on T-168 and T-170; T-161 on T-026, T-168 and T-174; T-167 on T-028 and T-174.
-T-030 no longer waits on tenancy: its settings live in the pharmacy's own database.
+All are in the SaaS platform group.
+- T-032 depends on T-031, T-170, T-171, T-172 and T-174
+- T-033 depends on T-168
+- T-034 depends on T-168 and T-170
+- T-161 depends on T-026, T-168 and T-174
+- T-167 depends on T-028 and T-174
+- T-030 no longer waits on tenancy: its settings live in the pharmacy's own database
+
+Notes from the reviews went onto the cards:
+- T-168: migrations embedded, grants, control migrations, slug rules
+- T-169: connection limits
+- T-170: `/ws`, `/readyz`, cookie keys, wildcard certificate
+- T-172: stop at the first failure, the version check, deploy order
+- T-032: verify before creating a database
+- T-161: restore and erasure
+- T-150: lockout per pharmacy
+- T-030: uploads per pharmacy
+- T-163: the pharmacy in log lines
 
 ## Sources
 - [AWS SaaS Lens: Silo, Pool and Bridge models](https://docs.aws.amazon.com/de_de/wellarchitected/latest/saas-lens/silo-pool-and-bridge-models.html): the three models, and mixing them.
