@@ -8,7 +8,7 @@ Purchase orders are how the shop plans what to reorder. An order is built from c
 
 | Role | Can do |
 |---|---|
-| Cashier | Start an order, edit any draft (their own or a colleague's), submit any draft for approval, pull a submitted order back to a draft. Sees everyone's orders, so nobody writes the same order twice. |
+| Cashier | Start an order, edit any draft (their own or a colleague's), submit any draft for approval, pull a submitted order back to a draft, choose a related order when receiving items. Sees everyone's orders, so nobody writes the same order twice. |
 | Manager, Admin | Everything a cashier can, plus: edit any draft or open order, approve or reject, export the PDF to send, receive deliveries against an order, close an order, pull an approved order that has received nothing back to a draft, merge two orders, and move what's still outstanding to another supplier. Sees everyone's orders. |
 
 Anyone without either permission sees "You do not have permission to use purchase orders. Ask an administrator for access."
@@ -66,6 +66,19 @@ The PDF shows the order number (for example PO-00012), the supplier, the date, a
    If the supplier sent **more than was ordered** (bonus stock, a different pack size), enter the full amount. When you press **Receive Items**, a box lists each item that is over ("14 arriving, 10 outstanding (4 more)"). Choose **Receive anyway** to record it all, or **Go back** to change it. There is no limit; the whole delivery goes into stock. Before the box appears the screen re-reads the order, so if someone else already received that item it says so. Extras for an item whose line is already complete (or for an order that is fully received) can't be added to it; receive them as a normal delivery without an order. If you later edit an order that got extra, its ordered quantity stays as it was.
 3. Items marked "Not in your products yet" must be registered first: click **Create product**, or **Link existing product** and pick it in the search.
 4. Finish the receipt as usual (supplier, expiry dates, cost). If the delivery is from a different supplier than the one on the order, you'll see a note saying the delivery will be recorded as coming from them.
+
+### Enter a delivery yourself and relate it to an order
+
+Use this when only part of an order arrived, or the delivery is mixed: nothing is filled in for you. Anyone who can receive items can do this.
+
+1. Open **Receive Items** and click **New Receipt**.
+2. Under the supplier, choose the order in **Related purchase order (optional)**. Only approved orders still waiting for stock are listed; those from the supplier you typed come first. If the supplier is empty, it is filled in from the order. You can also choose the order after entering the items.
+3. Add the products that arrived and type their quantities. An item waiting on the order shows "PO-*NNNNN* · *N* outstanding" and counts as received against it. Any other item says it goes into stock only.
+4. If the same product came with two expiry dates, add it twice; both rows count towards the order.
+5. For an ordered item that wasn't a product yet, click **Create product**, or **Link existing product** and then pick it in the search or click "This is *item*" on a row you already entered.
+6. Click **Receive Items**. Whatever you didn't enter stays outstanding on the order.
+
+Changing the related order, or setting it back to **None**, keeps the items and quantities you entered.
 
 ### When the supplier can't deliver everything (manager)
 

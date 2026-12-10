@@ -102,8 +102,9 @@ No migration: the retired draft uses the existing `closed` status.
 | Step | Where | Detail |
 |---|---|---|
 | Starts | `PurchaseOrders.vue` `receive()` → `/receive-items?purchase_order=:id`; `ReceiveItems.vue` `openPurchaseOrderFromRoute` | Lines pre-filled with outstanding quantities (`claimPurchaseOrderLine`); lines without a product must be created or linked first. Before sending, `receiveItems()` adds rows per order line (`purchaseOrderExcess`) and asks "More than was ordered" through the shared confirm dialog when a line is over; the check is screen-only, and `refreshPurchaseOrderOutstanding` re-reads the order first (`syncRowsWithOrder`) so the figures aren't stale |
+| Or starts | `ReceiveItems.vue` `pickPurchaseOrder` (**Related purchase order** on a new receipt; choices from `GET /inventory/purchase-orders?view=active`) | Adds no rows and keeps quantities (`prefilled` is false). `linkMatchingRows` links rows already entered and `addProduct` links later ones, through `purchaseOrderLineFor` (lines still outstanding only). In both ways of starting, several rows of one product share its line. Rows with no line are sent without a `purchase_order_item_id` and are ordinary stock; if no row is linked, the receipt is sent without the order |
 | Request | `POST /inventory/receive-items` | `ReceiveSupplyRequest` with `purchase_order_id` and per-row `purchase_order_item_id`; carries the receipt's idempotency key |
-| Gate | `middleware.Auth`, CSRF | No permission check. The Receive button is shown only to approvers, but the route accepts anyone signed in |
+| Gate | `middleware.Auth`, CSRF | No permission check. The Receive button is shown only to approvers, but the related order picker and the route are open to anyone signed in (the picker lists every open order to drafters and approvers, and only their own to anyone else) |
 | Service | `ReceiveProductSupply` → `applyPurchaseOrderReceipt` in the same transaction | `groupPurchaseOrderReceipts` totals rows per order line (one line may arrive as several batches); order locked; must be `open`/`partial`; each line matches its product and its received total stays within 32 bits (`maxPurchaseOrderQuantity`, checked under the order lock); more than ordered is allowed (T-123); `receivePurchaseOrderItemQuery` guards the line's product and fills `product_id` for new items |
 | Data | `receiving_batch`, `product_batch.purchase_order_item_id`, `stock_movement` (`IN_PURCHASE`), `purchase_order_item.received_quantity` | Then `refreshPurchaseOrderStatusQuery` |
 | Side effects | `audit_log` | `received` with each line, `outstanding_after` (never below 0) and `over_received_by` |
@@ -178,7 +179,7 @@ These are candidates for the settings screen (T-093).
 
 ## Known gaps
 
-- Receiving against an order needs no permission on the server, though the UI shows Receive only to approvers — T-099.
+- Receiving against an order needs no permission: the Receive button on an order is shown only to approvers, but anyone who can receive can pick a related order on a new receipt — T-099.
 - The supplier on an order with receipts can be changed or cleared silently — T-067.
 - Creating an order has no idempotency key — T-067.
 - Close, move and edit each do their own lock-and-version check instead of `inPurchaseOrderTx` — T-067.

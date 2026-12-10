@@ -386,6 +386,31 @@ func TestReceivingMoreThanOrdered(t *testing.T) {
 	}
 }
 
+// A delivery entered by hand with a related order: only some of the order arrived, with a product
+// that was never on it. Rows that name a line count towards the order; the rest are plain stock.
+func TestReceiptWithSomeItemsOnTheRelatedOrder(t *testing.T) {
+	f := newFixture(t)
+	alpha, beta, po := f.twoLineOrder(t)
+	gamma := f.product(t, "Gamma")
+
+	if err := f.receive("k1", "Emzor", po.ID,
+		types.ReceiveItem{ID: alpha, PurchaseOrderItemID: po.Items[0].ID, Quantity: 2},
+		types.ReceiveItem{ID: gamma, Quantity: 7},
+	); err != nil {
+		t.Fatal(err)
+	}
+	got := f.get(t, po.ID)
+	if got.Items[0].ReceivedQuantity != 2 || got.Items[1].ReceivedQuantity != 0 ||
+		got.Status != "partial" || len(got.Items) != 2 {
+		t.Fatalf("only the row on the order should count towards it: %+v", got)
+	}
+	for id, want := range map[int]int{alpha: 2, beta: 0, gamma: 7} {
+		if stock := f.stock(t, id); stock != want {
+			t.Fatalf("product %d: want %d in stock, got %d", id, want, stock)
+		}
+	}
+}
+
 func TestOverReceivedLineIsNotOutstanding(t *testing.T) {
 	f := newFixture(t)
 	alpha, _, po := f.twoLineOrder(t)
