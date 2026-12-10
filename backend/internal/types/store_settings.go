@@ -47,5 +47,10 @@ func StoreSettingsFrom(ctx context.Context) StoreSettings {
 	if s, ok := ctx.Value(storeSettingsKey{}).(StoreSettings); ok && s.Name != "" {
 		return s
 	}
-	return StoreSettings{Name: DefaultStoreName}
+	return StandInStoreSettings()
+}
+
+// StandInStoreSettings are served when the settings can't be read and none were read before.
+func StandInStoreSettings() StoreSettings {
+	return StoreSettings{Name: DefaultStoreName, ReceiptFooter: DefaultReceiptFooter}
 }

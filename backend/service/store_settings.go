@@ -47,6 +47,9 @@ type storeSettingsService struct {
 	cached   *types.StoreSettings // the last row read or saved; nil until one is
 	nextRead time.Time            // when Get reads the row again
 	reading  bool                 // a Get is reading it; others serve the copy meanwhile
+	// saves counts the saves made through this server. A read keeps what it read only when no
+	// save happened while it was reading, so a read that started first can't undo a save.
+	saves uint64
 }
 
 func NewStoreSettingsService(repo repository.PharmacyRepository) StoreSettingsService {
@@ -65,9 +68,13 @@ func (s *storeSettingsService) Get(ctx context.Context) types.StoreSettings {
 		return current
 	}
 	s.reading = true
+	saves := s.saves
 	s.mu.Unlock()
 
-	readCtx, cancel := context.WithTimeout(ctx, storeSettingsReadTimeout)
+	// Not the request's own cancellation: a browser that gives up on one request must not make
+	// the read count as failed for everyone else.
+	readCtx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx), storeSettingsReadTimeout)
 	settings, err := s.repo.FetchStoreSettings(readCtx)
 	cancel()
 
@@ -79,7 +86,7 @@ func (s *storeSettingsService) Get(ctx context.Context) types.StoreSettings {
 		s.nextRead = s.now().Add(storeSettingsRetry)
 		return s.current()
 	}
-	s.rememberLocked(settings)
+	s.keepReadLocked(settings, saves)
 	return s.current()
 }
 
@@ -88,14 +95,15 @@ func (s *storeSettingsService) current() types.StoreSettings {
 	if s.cached != nil {
 		return *s.cached
 	}
-	return types.StoreSettings{
-		Name: types.DefaultStoreName, ReceiptFooter: types.DefaultReceiptFooter,
-	}
+	return types.StandInStoreSettings()
 }
 
 // Load is the Administration form's read: unlike Get it reports a failure, so the form never
 // edits a stand-in.
 func (s *storeSettingsService) Load(ctx context.Context) (types.StoreSettings, error) {
+	s.mu.Lock()
+	saves := s.saves
+	s.mu.Unlock()
 	settings, err := s.repo.FetchStoreSettings(ctx)
 	if err != nil {
 		return types.StoreSettings{}, httperror.ServerError(
@@ -103,23 +111,30 @@ func (s *storeSettingsService) Load(ctx context.Context) (types.StoreSettings, e
 			err,
 		)
 	}
-	s.remember(settings)
+	s.mu.Lock()
+	s.keepReadLocked(settings, saves)
+	s.mu.Unlock()
 	return settings, nil
 }
 
-func (s *storeSettingsService) remember(settings types.StoreSettings) {
-	s.mu.Lock()
-	s.rememberLocked(settings)
-	s.mu.Unlock()
-}
-
-// rememberLocked keeps the newer of the copy and settings: a read that started before a save
-// can finish after it, and must not bring the old details back. Call with mu held.
-func (s *storeSettingsService) rememberLocked(settings types.StoreSettings) {
-	if s.cached == nil || settings.Version >= s.cached.Version {
+// keepReadLocked keeps a row read when no save was made through this server since the read
+// began (saves is the count then); otherwise the save's copy is newer. Whatever the row's
+// version, a row read is the truth: a database restored to an older row shows within a minute.
+// Call with mu held.
+func (s *storeSettingsService) keepReadLocked(settings types.StoreSettings, saves uint64) {
+	if s.saves == saves {
 		s.cached = &settings
 	}
 	s.nextRead = s.now().Add(storeSettingsTTL)
+}
+
+// rememberSave keeps the row a save returned.
+func (s *storeSettingsService) rememberSave(settings types.StoreSettings) {
+	s.mu.Lock()
+	s.saves++
+	s.cached = &settings
+	s.nextRead = s.now().Add(storeSettingsTTL)
+	s.mu.Unlock()
 }
 
 // Update saves an edit from Administration -> Store. It is refused with 409 "changed" when
@@ -127,6 +142,10 @@ func (s *storeSettingsService) rememberLocked(settings types.StoreSettings) {
 func (s *storeSettingsService) Update(
 	ctx context.Context, userID int, req types.StoreSettingsRequest,
 ) (types.StoreSettings, error) {
+	if req.Version <= 0 {
+		return types.StoreSettings{}, httperror.BadRequest(
+			"Send the version of the store details you loaded.", nil)
+	}
 	next, err := cleanStoreSettings(req)
 	if err != nil {
 		return types.StoreSettings{}, err
@@ -159,7 +178,7 @@ func (s *storeSettingsService) Update(
 	if err != nil {
 		return types.StoreSettings{}, err
 	}
-	s.remember(saved)
+	s.rememberSave(saved)
 	return saved, nil
 }
 

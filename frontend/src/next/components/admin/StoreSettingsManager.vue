@@ -95,7 +95,7 @@
         </p>
 
         <div class="flex gap-2">
-          <Button type="submit" :disabled="saving || !changed">
+          <Button type="submit" :disabled="saving || !changed || needsReload">
             <Loader2 v-if="saving" :size="16" class="mr-2 animate-spin" />
             {{ saving ? "Saving…" : "Save" }}
           </Button>
@@ -122,7 +122,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { Loader2 } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { csrfFetch } from "../../lib/csrf.js";
@@ -137,6 +137,7 @@ const saving = ref(false);
 const saveError = ref("");
 const savedNotice = ref("");
 const loaded = ref(null);
+const needsReload = ref(false);
 const form = reactive({ name: "", address: "", phone: "", receipt_footer: "" });
 
 const changed = computed(
@@ -158,8 +159,14 @@ function apply(settings) {
 
 function reset() {
   if (loaded.value) for (const f of FIELDS) form[f] = loaded.value[f] ?? "";
-  saveError.value = "";
+  if (!needsReload.value) saveError.value = "";
+  savedNotice.value = "";
 }
+
+// "Saved." describes the form only until it is edited again.
+watch(changed, (isChanged) => {
+  if (isChanged) savedNotice.value = "";
+});
 
 async function load() {
   loading.value = true;
@@ -208,6 +215,12 @@ async function save() {
           saveError.value =
             "Someone else saved the store details while you were editing. Your changes are still " +
             "in the form: Save puts them over theirs, Undo changes shows theirs.";
+        } else {
+          // Without the stored version every Save would be refused the same way.
+          needsReload.value = true;
+          saveError.value =
+            "Someone else saved the store details while you were editing, and theirs couldn't be " +
+            "loaded. Reload the page, then make your changes again.";
         }
       }
       return;

@@ -9,7 +9,8 @@ const props = defineProps({
 });
 
 // The brand mark is the store name's first letter (T-030).
-const storeInitial = computed(() => (props.storeName.trim()[0] || "P").toUpperCase());
+// Spread, not [0], so a name starting with an emoji keeps the whole character.
+const storeInitial = computed(() => ([...props.storeName.trim()][0] || "P").toUpperCase());
 
 const showPassword = ref(false);
 const isDark = ref(false);

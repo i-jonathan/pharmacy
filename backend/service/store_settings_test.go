@@ -22,8 +22,10 @@ type fakeStoreRepo struct {
 	row     types.StoreSettings
 	reads   int
 	readErr error
-	saved   []types.StoreSettings
-	audit   []types.AuditEntry
+	// duringRead runs inside FetchStoreSettings, before it returns the row it read.
+	duringRead func()
+	saved      []types.StoreSettings
+	audit      []types.AuditEntry
 }
 
 func (r *fakeStoreRepo) BeginTx(context.Context) (*sqlx.Tx, error) { return nil, nil }
@@ -35,12 +37,19 @@ func (r *fakeStoreRepo) InsertAuditLogTx(_ context.Context, _ *sqlx.Tx, e types.
 	return nil
 }
 
-func (r *fakeStoreRepo) FetchStoreSettings(context.Context) (types.StoreSettings, error) {
+func (r *fakeStoreRepo) FetchStoreSettings(ctx context.Context) (types.StoreSettings, error) {
 	r.reads++
+	if err := ctx.Err(); err != nil {
+		return types.StoreSettings{}, err
+	}
 	if r.readErr != nil {
 		return types.StoreSettings{}, r.readErr
 	}
-	return r.row, nil
+	row := r.row
+	if r.duringRead != nil {
+		r.duringRead()
+	}
+	return row, nil
 }
 
 func (r *fakeStoreRepo) FetchStoreSettingsForUpdateTx(
@@ -257,13 +266,52 @@ func TestStoreSettingsGetKeepsLastCopyOrDefaultOnReadError(t *testing.T) {
 func TestStoreSettingsOlderReadDoesNotReplaceASave(t *testing.T) {
 	repo := newFakeStore()
 	svc := NewStoreSettingsService(repo).(*storeSettingsService)
-	if _, err := svc.Update(context.Background(), 7, validStoreRequest()); err != nil {
+	repo.duringRead = func() {
+		repo.duringRead = nil
+		if _, err := svc.Update(context.Background(), 7, validStoreRequest()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.Load(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	svc.remember(types.StoreSettings{Name: "Primocrest Pharmacy", Version: 1})
 	if got := svc.Get(context.Background()).Name; got != "Ada Pharmacy" {
 		t.Fatalf("got %q", got)
 	}
+}
+
+// A database put back to an older row (a restore) shows at the next read, whatever its version.
+func TestStoreSettingsReadOfALowerVersionIsKept(t *testing.T) {
+	repo := newFakeStore()
+	repo.row.Version = 7
+	svc := NewStoreSettingsService(repo).(*storeSettingsService)
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	svc.Get(context.Background())
+	repo.row = types.StoreSettings{Name: "Restored Pharmacy", Version: 3}
+	now = now.Add(storeSettingsTTL + time.Second)
+	if got := svc.Get(context.Background()).Name; got != "Restored Pharmacy" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// A request the browser gave up on still reads the row for everyone else.
+func TestStoreSettingsCancelledRequestStillReads(t *testing.T) {
+	repo := newFakeStore()
+	svc := NewStoreSettingsService(repo)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := svc.Get(ctx).Name; got != "Primocrest Pharmacy" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestStoreSettingsUpdateNeedsAVersion(t *testing.T) {
+	repo := newFakeStore()
+	req := validStoreRequest()
+	req.Version = 0
+	_, err := NewStoreSettingsService(repo).Update(context.Background(), 7, req)
+	requireCode(t, err, http.StatusBadRequest, "")
 }
 
 // While one request reads the row, the others are served the copy instead of waiting.
