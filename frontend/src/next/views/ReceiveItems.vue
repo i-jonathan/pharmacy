@@ -150,11 +150,54 @@
 
     <!-- ===== NEW RECEIPT ===== -->
     <template v-if="view === 'receipt'">
+      <div class="flex items-center gap-3 mb-6">
+        <Button variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground" @click="view = 'dashboard'"><ChevronLeft :size="16" /></Button>
+        <div><h1 class="text-xl font-bold text-foreground">New Receipt</h1><p class="text-sm text-muted-foreground">Record incoming items from a supplier</p></div>
+      </div>
+
+      <!-- Step 1: Supplier -->
+      <div class="rounded-lg border border-border bg-card p-5 mb-4">
+        <div class="flex items-center gap-2 mb-3">
+          <div class="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">1</div>
+          <span class="text-sm font-semibold text-foreground">Supplier</span>
+          <span v-if="supplier" class="text-xs text-emerald-600 ml-2">✓ {{ supplier }}</span>
+        </div>
+        <SupplierInput v-model="supplier" :invalid="validationErrors.supplier" @update:model-value="validationErrors.supplier = false" />
+        <div class="mt-4">
+          <label for="related-purchase-order" class="mb-1 block text-xs text-muted-foreground">Related purchase order (optional)</label>
+          <select
+            id="related-purchase-order"
+            v-model.number="relatedOrderId"
+            :disabled="orderLoading || submitting || newProductSaving"
+            class="w-full text-sm border border-border rounded-md px-3 py-2 bg-background text-foreground outline-none focus:ring-1 focus:ring-ring disabled:opacity-60"
+            @change="pickPurchaseOrder(relatedOrderId)"
+          >
+            <option :value="0">{{ openOrdersLoaded && !orderChoices.length ? "None (no orders to choose from)" : "None" }}</option>
+            <optgroup v-for="group in orderGroups" :key="group.label" :label="group.label">
+              <option v-for="o in group.orders" :key="o.id" :value="o.id">{{ orderChoiceLabel(o) }}</option>
+            </optgroup>
+          </select>
+          <p v-if="openOrdersError" class="mt-1 text-xs text-destructive">
+            Could not load the purchase orders.
+            <button type="button" class="underline" @click="fetchOpenOrders">Try again</button>
+          </p>
+        </div>
+      </div>
+
       <div v-if="purchaseOrder" class="mb-4 rounded-lg border border-primary/30 bg-primary/5 p-4">
         <div class="text-sm font-semibold">Receiving against {{ purchaseOrderNumber }}</div>
-        <p class="mt-1 text-xs text-muted-foreground">
+        <p v-if="prefilled" class="mt-1 text-xs text-muted-foreground">
           Quantities are pre-filled with what is still outstanding. Change them to what actually arrived and
           remove anything that did not come; it stays outstanding on the order.
+        </p>
+        <p v-else class="mt-1 text-xs text-muted-foreground">
+          Items you enter that are waiting on this order count as received against it. Anything else goes into stock
+          as usual, and whatever you don't enter stays outstanding.
+        </p>
+        <p v-if="items.length" class="mt-2 text-xs font-medium" :class="linkedCount ? '' : 'text-amber-700 dark:text-amber-300'">
+          {{ linkedCount
+            ? linkedCount + " of " + items.length + (items.length === 1 ? " item" : " items") + " entered will count towards " + purchaseOrderNumber
+            : "Nothing entered so far is waiting on " + purchaseOrderNumber }}
         </p>
         <p v-if="purchaseOrder.note" class="mt-2 whitespace-pre-line rounded-md bg-background/60 p-2 text-xs">
           <span class="font-medium">Order note:</span> {{ purchaseOrder.note }}
@@ -166,7 +209,7 @@
         <div v-if="pendingPurchaseOrderItems.length" class="mt-3 border-t border-primary/20 pt-3">
           <div class="mb-1 text-xs font-medium">Not in your products yet</div>
           <p class="mb-2 text-xs text-muted-foreground">
-            Register each item (or link it to a product you already have) before it can be received.
+            If one of these arrived, create it as a product or link it to one you already have.
           </p>
           <div class="space-y-1.5">
             <div v-for="line in pendingPurchaseOrderItems" :key="line.id" class="flex flex-wrap items-center gap-2 text-sm">
@@ -182,20 +225,6 @@
             </div>
           </div>
         </div>
-      </div>
-      <div class="flex items-center gap-3 mb-6">
-        <Button variant="ghost" size="icon" class="h-8 w-8 text-muted-foreground" @click="view = 'dashboard'"><ChevronLeft :size="16" /></Button>
-        <div><h1 class="text-xl font-bold text-foreground">New Receipt</h1><p class="text-sm text-muted-foreground">Record incoming items from a supplier</p></div>
-      </div>
-
-      <!-- Step 1: Supplier -->
-      <div class="rounded-lg border border-border bg-card p-5 mb-4">
-        <div class="flex items-center gap-2 mb-3">
-          <div class="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">1</div>
-          <span class="text-sm font-semibold text-foreground">Supplier</span>
-          <span v-if="supplier" class="text-xs text-emerald-600 ml-2">✓ {{ supplier }}</span>
-        </div>
-        <SupplierInput v-model="supplier" :invalid="validationErrors.supplier" @update:model-value="validationErrors.supplier = false" />
       </div>
 
       <!-- Step 2: Add Products -->
@@ -290,6 +319,8 @@
                     <div class="text-sm font-medium text-foreground">{{ item.name }}</div>
                     <div class="text-[11px] text-muted-foreground">{{ item.manufacturer || '' }}</div>
                     <div v-if="item.purchase_order_item_id" class="text-[11px] text-primary">{{ purchaseOrderNumber }} · {{ item._poOutstanding ?? '?' }} outstanding</div>
+                    <div v-else-if="purchaseOrder" class="text-[11px] text-muted-foreground">{{ unlinkedNote(item) }}</div>
+                    <button v-if="linkingLine && !item.purchase_order_item_id && !onAnotherLine(item, linkingLine)" type="button" class="text-left text-[11px] text-primary underline" @click="linkRow(item)">This is {{ linkingLine.name }}</button>
                     <div v-if="item._poNote" class="text-[11px] italic text-muted-foreground">{{ item._poNote }}</div>
                   </td>
                   <td class="px-3 py-2.5">
@@ -327,7 +358,7 @@
               <AlertTriangle :size="12" class="shrink-0" />
               I confirm the near-expiry dates
             </label>
-            <div class="flex items-center gap-2"><Button variant="outline" size="sm" :disabled="submitting" @click="holdReceipt"><PauseCircle :size="14" class="mr-1.5" />Hold Draft</Button><Button size="lg" class="px-6 gap-2" :disabled="submitting || (hasNearExpiry() && !expiryConfirmed)" @click="receiveItems"><CircleCheck :size="16" />Receive Items</Button></div>
+            <div class="flex items-center gap-2"><Button variant="outline" size="sm" :disabled="submitting || orderLoading" @click="holdReceipt"><PauseCircle :size="14" class="mr-1.5" />Hold Draft</Button><Button size="lg" class="px-6 gap-2" :disabled="submitting || orderLoading || (hasNearExpiry() && !expiryConfirmed)" @click="receiveItems"><CircleCheck :size="16" />Receive Items</Button></div>
           </div>
         </div>
         <div v-if="validationErrors.global" class="text-xs text-destructive mt-1.5 flex items-center gap-1"><AlertTriangle :size="12" class="shrink-0" />{{ validationErrors.global }}</div>
@@ -427,7 +458,41 @@ const supplierDiffers = computed(() => {
   const received = supplier.value.trim().toLowerCase();
   return !!ordered && !!received && ordered !== received;
 });
-const purchaseOrderNumber = computed(() => purchaseOrder.value ? "PO-" + String(purchaseOrder.value.id).padStart(5, "0") : "");
+const orderNumber = (id) => "PO-" + String(id).padStart(5, "0");
+const purchaseOrderNumber = computed(() => purchaseOrder.value ? orderNumber(purchaseOrder.value.id) : "");
+
+// An order is either opened from its Receive button, which fills in everything outstanding
+// (prefilled), or picked here as the related order, which only links the rows the user enters.
+const prefilled = ref(false);
+const openOrders = ref([]);
+const openOrdersLoaded = ref(false);
+const openOrdersError = ref(false);
+const relatedOrderId = ref(0);
+const orderLoading = ref(false);
+let orderLoad = 0; // the latest order load; an earlier one that answers late is ignored
+let supplierFromOrder = ""; // the supplier filled in from an order, replaced when another is picked
+
+const linkedCount = computed(() => items.value.filter((i) => i.purchase_order_item_id).length);
+// The order in use is always a choice, even when the list could not be loaded.
+const orderChoices = computed(() => {
+  const current = purchaseOrder.value;
+  return current && !openOrders.value.some((o) => o.id === current.id) ? [current, ...openOrders.value] : openOrders.value;
+});
+const orderGroups = computed(() => {
+  const name = supplier.value.trim().toLowerCase();
+  const fromSupplier = (o) => !!name && (o.supplier || "").trim().toLowerCase() === name;
+  const same = orderChoices.value.filter(fromSupplier);
+  const others = orderChoices.value.filter((o) => !fromSupplier(o));
+  return [
+    { label: "From " + supplier.value.trim(), orders: same },
+    { label: same.length ? "Other orders" : "Waiting for stock", orders: others },
+  ].filter((g) => g.orders.length);
+});
+function orderChoiceLabel(o) {
+  const waiting = o.items.filter((l) => outstandingOf(l) > 0).length;
+  return [orderNumber(o.id), o.supplier || "No supplier", formatDate(o.created_at), waiting + (waiting === 1 ? " item" : " items") + " waiting"].join(" · ");
+}
+watch(purchaseOrder, (order) => { relatedOrderId.value = order?.id || 0; });
 
 let tTimer = null; let keyCounter = 0; let msTimer = null;
 
@@ -565,7 +630,7 @@ async function fetchHistory() {
 function startNewReceipt() {
   view.value = VIEW_RECEIPT; supplier.value = ""; items.value.splice(0);
   productQuery.value = ""; validationErrors.value = { supplier: false, global: "" }; fetchCategories();
-  heldReference.value = ""; expiryConfirmed.value = false; receiptKey = ""; uncertainAttempt = ""; clearPurchaseOrder();
+  heldReference.value = ""; expiryConfirmed.value = false; receiptKey = ""; uncertainAttempt = ""; supplierFromOrder = ""; clearPurchaseOrder();
 }
 
 // === Categories ===
@@ -611,14 +676,10 @@ function addProduct(p) {
   const target = linkingLine.value;
   if (target) {
     const added = items.value[items.value.length - 1];
-    if (!claimPurchaseOrderLine(added, target)) items.value.pop();
-  } else if (purchaseOrder.value) {
-    // Adding a product that is outstanding on the order (for example one removed by mistake)
-    // reconnects it to its line.
+    if (claimPurchaseOrderLine(added, target)) linkMatchingRows(); else items.value.pop();
+  } else {
     const added = items.value[items.value.length - 1];
-    const line = purchaseOrder.value.items.find((l) => l.product_id === added.id
-      && l.quantity > l.received_quantity
-      && !items.value.some((i) => i !== added && i.purchase_order_item_id === l.id));
+    const line = purchaseOrderLineFor(added.id);
     if (line) claimPurchaseOrderLine(added, line);
   }
   refocusSearch();
@@ -628,7 +689,7 @@ function removeItem(idx) {
   // An item that is not a product yet goes back to the banner so it can be registered or linked
   // again instead of silently becoming ordinary stock.
   const line = purchaseOrder.value?.items.find((l) => l.id === row?.purchase_order_item_id);
-  if (line && !line.product_id && !pendingPurchaseOrderItems.value.some((l) => l.id === line.id)) {
+  if (line && !line.product_id && !items.value.some((i) => i.purchase_order_item_id === line.id) && !pendingPurchaseOrderItems.value.some((l) => l.id === line.id)) {
     pendingPurchaseOrderItems.value = [...pendingPurchaseOrderItems.value, line].sort((a, b) => a.id - b.id);
   }
 }
@@ -663,22 +724,63 @@ function toggleLinkExisting(line) {
   if (linkingLine.value) refocusSearch();
 }
 
+// The line of the order still waiting for a product. A line for an item that was not a product yet
+// belongs to the product a row on this receipt was linked to it as.
+function purchaseOrderLineFor(productId) {
+  return purchaseOrder.value?.items.find((l) => outstandingOf(l) > 0 && (l.product_id
+    ? l.product_id === productId
+    : items.value.some((i) => i.id === productId && i.purchase_order_item_id === l.id)));
+}
+
+// Link the rows already entered to the order, keeping their quantities.
+function linkMatchingRows() {
+  for (const row of items.value) {
+    if (row.purchase_order_item_id) continue;
+    const line = purchaseOrderLineFor(row.id);
+    if (line) claimPurchaseOrderLine(row, line, { fill: false });
+  }
+}
+
+// An order can't list a product twice (the server would refuse every later edit of it), so a product
+// with a line of its own is never linked to an unregistered one.
+function onAnotherLine(item, line) {
+  return purchaseOrder.value.items.some((l) => l.id !== line.id && l.product_id === item.id)
+    || items.value.some((i) => i.id === item.id && i.purchase_order_item_id && i.purchase_order_item_id !== line.id);
+}
+
+// "Link existing product" for a product that is already on the receipt.
+function linkRow(item) {
+  if (claimPurchaseOrderLine(item, linkingLine.value, { fill: false })) linkMatchingRows();
+}
+
+function unlinkedNote(item) {
+  return purchaseOrder.value.items.some((l) => l.product_id === item.id)
+    ? purchaseOrderNumber.value + " already has all of this; goes into stock only"
+    : "Not on " + purchaseOrderNumber.value + "; goes into stock only";
+}
+
 // Attach a purchase order line to a receipt row. A line that already knows its product can
-// only be received as that product.
-function claimPurchaseOrderLine(item, line) {
+// only be received as that product. Several rows may share a line (different expiry dates); only
+// the first is filled with what is outstanding.
+function claimPurchaseOrderLine(item, line, { fill = prefilled.value } = {}) {
   if (line.product_id && line.product_id !== item.id) {
     showToast(line.name + " must be received as the product it was ordered as", "error");
     return false;
   }
-  if (items.value.some((i) => i !== item && i.purchase_order_item_id === line.id)) {
-    showToast(line.name + " is already on this receipt", "error");
+  if (!line.product_id && onAnotherLine(item, line)) {
+    showToast(item.name + " already has its own line on " + purchaseOrderNumber.value, "error");
+    return false;
+  }
+  const sharing = items.value.filter((i) => i !== item && i.purchase_order_item_id === line.id);
+  if (sharing.some((i) => i.id !== item.id)) {
+    showToast(line.name + " is already on this receipt as another product", "error");
     return false;
   }
   const outstanding = outstandingOf(line);
   item.purchase_order_item_id = line.id;
   item._poOutstanding = outstanding;
   item._poNote = line.note || "";
-  item.quantity = outstanding;
+  if (fill && !sharing.length) item.quantity = outstanding;
   pendingPurchaseOrderItems.value = pendingPurchaseOrderItems.value.filter((l) => l.id !== line.id);
   if (linkingLine.value?.id === line.id) linkingLine.value = null;
   return true;
@@ -686,15 +788,26 @@ function claimPurchaseOrderLine(item, line) {
 
 // A restored receipt whose order can no longer be used would otherwise keep rows pointing at it
 // and could never be submitted. Receive those rows as ordinary stock instead.
-function unlinkPurchaseOrderRows() {
-  for (const row of items.value) {
+function unlinkPurchaseOrderRows(which = () => true) {
+  for (const row of items.value.filter(which)) {
     row.purchase_order_item_id = 0;
     delete row._poOutstanding;
     delete row._poNote;
   }
 }
 
+// Unlink the rows whose line is no longer on the order; returns their names.
+function unlinkRemovedLines(order) {
+  const isRemoved = (row) => row.purchase_order_item_id && !order.items.some((l) => l.id === row.purchase_order_item_id);
+  const names = [...new Set(items.value.filter(isRemoved).map((row) => row.name))];
+  unlinkPurchaseOrderRows(isRemoved);
+  return names;
+}
+
 function clearPurchaseOrder() {
+  orderLoad++;
+  orderLoading.value = false;
+  prefilled.value = false;
   purchaseOrder.value = null;
   pendingPurchaseOrderItems.value = [];
   purchaseOrderProductTarget.value = null;
@@ -769,7 +882,8 @@ async function saveNewProduct() {
       _errors: {}, _priceOptions: [], _suggestedPrice: undefined,
     });
     if (poLine) {
-      claimPurchaseOrderLine(items.value[items.value.length - 1], poLine);
+      // Only while the line is on the order in use: the order can have changed since.
+      if (purchaseOrder.value?.items.some((l) => l.id === poLine.id)) claimPurchaseOrderLine(items.value[items.value.length - 1], poLine);
       if (purchaseOrderProductTarget.value === poLine) purchaseOrderProductTarget.value = null;
     }
     showToast("Product created and added"); refocusSearch();
@@ -781,7 +895,7 @@ async function saveNewProduct() {
 async function holdReceipt() {
   submitting.value = true;
   try {
-    const p = { reference: heldReference.value, payload: { supplier: supplier.value.trim(), purchase_order_id: purchaseOrder.value?.id || 0, products: items.value.map(i => ({ id: i.id, purchase_order_item_id: i.purchase_order_item_id || 0, name: i.name, manufacturer: i.manufacturer, barcode: i.barcode, cost_price: i.cost_price, selling_price: i.selling_price, quantity: i.quantity, expiry: i.expiry || null, price_options_changes: (i._priceOptions || []).map(po => ({ id: po.id, name: po.name, selling_price: po.price, quantity_per_unit: po.qty || 1 })) })) } };
+    const p = { reference: heldReference.value, payload: { supplier: supplier.value.trim(), purchase_order_id: purchaseOrder.value?.id || 0, prefilled: prefilled.value, products: items.value.map(i => ({ id: i.id, purchase_order_item_id: i.purchase_order_item_id || 0, name: i.name, manufacturer: i.manufacturer, barcode: i.barcode, cost_price: i.cost_price, selling_price: i.selling_price, quantity: i.quantity, expiry: i.expiry || null, price_options_changes: (i._priceOptions || []).map(po => ({ id: po.id, name: po.name, selling_price: po.price, quantity_per_unit: po.qty || 1 })) })) } };
     const r = await csrfFetch(`${API}/inventory/receive-items/hold`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
     if (!r.ok) throw new Error("Failed to hold");
     view.value = VIEW_DASHBOARD; showToast("Receipt saved as draft"); fetchDashboard();
@@ -865,12 +979,25 @@ function purchaseOrderExcess() {
 // The outstanding figures were read when the order was opened, and the server no longer refuses a
 // line that goes over. Someone else may have received against the order since, so read it again
 // before deciding whether to warn. If it cannot be read, the figures from opening are used.
+// Returns false when a line on this receipt was removed from the order: its rows are unlinked, and
+// the user looks at them before sending.
 async function refreshPurchaseOrderOutstanding() {
-  if (!purchaseOrder.value || !items.value.some((i) => i.purchase_order_item_id)) return;
+  if (!purchaseOrder.value || !items.value.some((i) => i.purchase_order_item_id)) return true;
+  const id = purchaseOrder.value.id;
   try {
-    const r = await fetch(`${API}/inventory/purchase-orders/${purchaseOrder.value.id}`);
-    if (r.ok) syncRowsWithOrder(await r.json());
-  } catch {}
+    const r = await fetch(`${API}/inventory/purchase-orders/${id}`);
+    if (!r.ok) return true;
+    const order = await r.json();
+    if (purchaseOrder.value?.id !== id) return true;
+    const removed = unlinkRemovedLines(order);
+    syncRowsWithOrder(order);
+    if (!removed.length) return true;
+    purchaseOrder.value = order;
+    pendingPurchaseOrderItems.value = order.items.filter((l) => !l.product_id && outstandingOf(l) > 0 && !items.value.some((i) => i.purchase_order_item_id === l.id));
+    linkMatchingRows();
+    validationErrors.value.global = purchaseOrderNumber.value + " was changed and no longer has: " + removed.join(", ") + ". Check the items, then press Receive again.";
+    return false;
+  } catch { return true; }
 }
 
 // Set what is still outstanding on each receipt row from the order's current lines. A row whose
@@ -885,9 +1012,15 @@ function syncRowsWithOrder(order) {
   }
 }
 
+// Busy from the first step, so the related order can't be changed between re-reading it and sending.
 async function receiveItems() {
-  if (!validate()) return;
-  await refreshPurchaseOrderOutstanding();
+  if (submitting.value || orderLoading.value || !validate()) return;
+  submitting.value = true;
+  try { await sendReceipt(); } finally { submitting.value = false; }
+}
+
+async function sendReceipt() {
+  if (!(await refreshPurchaseOrderOutstanding())) return;
   const excess = purchaseOrderExcess();
   if (excess.length) {
     const ok = await confirm({
@@ -907,7 +1040,6 @@ async function receiveItems() {
     showToast("Your previous attempt may have been saved. Check Received History first. If it is not there, press Receive again to save these changes as a new receipt.", "error");
     return;
   }
-  submitting.value = true;
   try {
     const p = { supplier: supplier.value.trim(), purchase_order_id: items.value.some(i => i.purchase_order_item_id) ? (purchaseOrder.value?.id || 0) : 0, held_receiving_reference: heldReference.value, idempotency_key: currentReceiptKey(), products: items.value.map(i => ({ id: i.id, purchase_order_item_id: i.purchase_order_item_id || 0, barcode: i.barcode || "", cost_price: num(i.cost_price), selling_price: num(i.selling_price), quantity: Math.max(1, num(i.quantity)), expiry: i.expiry && i.expiry.trim() ? i.expiry.split("T")[0] + "T00:00:00Z" : new Date().toISOString().split("T")[0] + "T00:00:00Z", price_options_changes: (i._priceOptions || []).map(po => ({ id: po.id, name: po.name || "", selling_price: num(po.price), quantity_per_unit: Math.max(1, po.qty || 1) })) })) };
     const r = await csrfFetch(`${API}/inventory/receive-items`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }).catch(() => { throw new NoResponse(); });
@@ -922,18 +1054,18 @@ async function receiveItems() {
     else {
       // The server answered with an error, so nothing was stored. Edits made now are a new receipt.
       receiptKey = ""; uncertainAttempt = "";
-      if (purchaseOrder.value && /purchase order is already|purchase order was not found|does not belong to this purchase order/.test(e.message || "")) {
-        // The order was closed or completed while this receipt was open. Detach the rows so the
+      if (purchaseOrder.value && /purchase order is already|purchase order was not found|does not belong to this purchase order|purchase order has not been approved/.test(e.message || "")) {
+        // The order was closed, completed or pulled back to a draft while this receipt was open. Detach the rows so the
         // delivery can still be recorded, as ordinary stock, once the user has checked them.
         showToast(purchaseOrderNumber.value + " is no longer open. The items were unlinked from it; check them and press Receive to record them as ordinary stock.", "error");
         unlinkPurchaseOrderRows();
         clearPurchaseOrder();
+        fetchOpenOrders();
       } else {
         showToast(e.message || "Failed to receive", "error");
       }
     }
   }
-  finally { submitting.value = false; }
 }
 
 function onBeforeUnload(e) {
@@ -987,7 +1119,8 @@ function restoreHeldData() {
       view.value = VIEW_RECEIPT;
       showToast("Held receipt restored");
     }
-    if (payload.purchase_order_id) loadPurchaseOrder(payload.purchase_order_id, { restore: true });
+    // Drafts held before the related order picker have no flag; they all came from a Receive button.
+    if (payload.purchase_order_id) loadPurchaseOrder(payload.purchase_order_id, { restore: true, fill: payload.prefilled !== false });
   } catch (e) {
     console.error("Failed to restore held data:", e);
   }
@@ -1002,22 +1135,85 @@ onMounted(() => {
 });
 
 // === Purchase orders ===
+// The approved orders still waiting for stock, for the related order picker.
+async function fetchOpenOrders() {
+  openOrdersError.value = false; openOrdersLoaded.value = false;
+  try {
+    const r = await fetch(`${API}/inventory/purchase-orders?view=active`);
+    if (!r.ok) throw new Error();
+    openOrders.value = await r.json();
+    openOrdersLoaded.value = true;
+  } catch { openOrdersError.value = true; }
+}
+watch(view, (v) => { if (v === VIEW_RECEIPT) fetchOpenOrders(); });
+
+// Read an order that can be received against; throws with the reason when it can't be.
+async function fetchReceivableOrder(id) {
+  const r = await fetch(`${API}/inventory/purchase-orders/${id}`);
+  if (!r.ok) throw new Error((await readError(r, "Could not load the purchase order")).message);
+  const order = await r.json();
+  if (order.status !== "open" && order.status !== "partial") {
+    const awaiting = order.status === "draft" || order.status === "pending_approval";
+    throw new Error(orderNumber(order.id) + (awaiting ? " has not been approved yet" : " is already " + order.status));
+  }
+  return order;
+}
+
+function fillSupplier(order) {
+  const typed = supplier.value.trim();
+  if (!order.supplier || (typed && typed !== supplierFromOrder)) return;
+  supplier.value = supplierFromOrder = order.supplier.trim();
+  validationErrors.value.supplier = false;
+}
+
+// Pick the order this delivery relates to (0 for none). The rows and their quantities stay as
+// entered; those waiting on the order are linked to it, and so are the ones added later.
+async function pickPurchaseOrder(id) {
+  if (!id) { unlinkPurchaseOrderRows(); clearPurchaseOrder(); return; }
+  const load = ++orderLoad;
+  orderLoading.value = true;
+  try {
+    const order = await fetchReceivableOrder(id);
+    if (load !== orderLoad) return;
+    unlinkPurchaseOrderRows();
+    clearPurchaseOrder();
+    purchaseOrder.value = order;
+    pendingPurchaseOrderItems.value = order.items.filter((l) => !l.product_id && outstandingOf(l) > 0);
+    fillSupplier(order);
+    linkMatchingRows();
+  } catch (e) {
+    if (load !== orderLoad) return;
+    showToast(e.message || "Could not load the purchase order", "error");
+    relatedOrderId.value = purchaseOrder.value?.id || 0;
+    orderLoading.value = false;
+    fetchOpenOrders();
+  }
+}
+
 // Load an order to receive against. Lines whose product is known are added with their outstanding
 // quantity; lines for items that are not products yet wait in the banner until they are registered or
 // linked. When restoring a held receipt the rows are already there, so only the banner is rebuilt.
-async function loadPurchaseOrder(id, { restore = false } = {}) {
+async function loadPurchaseOrder(id, { restore = false, fill = true } = {}) {
+  const load = ++orderLoad;
+  orderLoading.value = true;
+  try {
+    await openPurchaseOrder(id, restore, fill, () => load === orderLoad);
+  } finally {
+    if (load === orderLoad) orderLoading.value = false;
+  }
+}
+
+async function openPurchaseOrder(id, restore, fill, isCurrent) {
   let order;
   try {
-    const r = await fetch(`${API}/inventory/purchase-orders/${id}`);
-    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || "Could not load the purchase order"); }
-    order = await r.json();
-  } catch (e) { showToast(e.message, "error"); if (restore) unlinkPurchaseOrderRows(); return; }
-  if (order.status !== "open" && order.status !== "partial") {
-    const awaiting = order.status === "draft" || order.status === "pending_approval";
-    showToast("PO-" + String(order.id).padStart(5, "0") + (awaiting ? " has not been approved yet" : " is already " + order.status) + (restore ? ", so these items will be received without it" : ""), "error");
+    order = await fetchReceivableOrder(id);
+  } catch (e) {
+    if (!isCurrent()) return;
+    showToast((e.message || "Could not load the purchase order") + (restore ? ", so these items will be received without it" : ""), "error");
     if (restore) unlinkPurchaseOrderRows();
     return;
   }
+  if (!isCurrent()) return;
 
   if (!restore) {
     linkingLine.value = null; purchaseOrderProductTarget.value = null; pendingPurchaseOrderItems.value = [];
@@ -1025,8 +1221,10 @@ async function loadPurchaseOrder(id, { restore = false } = {}) {
     validationErrors.value = { supplier: false, global: "" };
     fetchCategories();
   }
+  if (restore) unlinkRemovedLines(order);
+  prefilled.value = fill;
   purchaseOrder.value = order;
-  if (order.supplier && !supplier.value.trim()) supplier.value = order.supplier;
+  fillSupplier(order);
 
   const outstandingLines = order.items.filter((l) => l.quantity > l.received_quantity);
   const claimed = new Set(items.value.map((i) => i.purchase_order_item_id).filter(Boolean));
@@ -1043,8 +1241,10 @@ async function loadPurchaseOrder(id, { restore = false } = {}) {
       line._product = await r.json();
     } catch { unavailable.push(line.name); }
   }));
+  if (!isCurrent()) return;
   pending.sort((a, b) => a.id - b.id);
-  if (!restore) {
+  if (restore) linkMatchingRows();
+  else {
     for (const line of outstandingLines.filter((l) => l._product)) {
       addProduct(line._product);
       claimPurchaseOrderLine(items.value[items.value.length - 1], line);
