@@ -26,7 +26,7 @@ flowchart LR
 | Screens | `frontend/src/next/components/admin/StoreSettingsManager.vue` (Administration → Store, listed in `AdminPanel.vue`); `composables/useStoreSettings.js`; name shown in `components/Sidebar.vue`, `views/NotFoundPage.vue`, `src/login/LoginPage.vue` (prop `storeName` from `login/main.js`) |
 | Slips | `frontend/src/next/lib/receipt.js` `storeHeaderHtml`, footer in `buildReceiptHtml`; `lib/healthSlip.js` uses `storeHeaderHtml` |
 | Page templates | `backend/template/next-dashboard.html` (`<title>`, `window.__STORE__`), `login-v2.html` (`<title>`, `data-store-name`), `error.html` (`<title>`, brand, footer) |
-| Middleware | `backend/adapter/http/middleware/store_settings.go` `StoreSettings` (first in the `main.go` stack) |
+| Middleware | `backend/adapter/http/middleware/store_settings.go` `StoreSettings` (last in the `main.go` stack, after `Logging`, so a read shows in the request's logged time) |
 | Routes | `backend/adapter/http/router/admin.go` (`GET`/`PUT /api/store-settings`) |
 | Controller | `backend/adapter/http/controller/store_settings.go`; page data in `controller/app.go` `ServeV2`, `controller/user.go` `GetLoginPage`, `httperror/error.go` `Render` |
 | Service | `backend/service/store_settings.go` |
@@ -41,7 +41,7 @@ flowchart LR
 | Step | Where | Detail |
 |---|---|---|
 | Starts | any request through the main stack | `middleware.StoreSettings(storeSettings.Get)` puts the settings in the context (`types.WithStoreSettings`) |
-| Service | `storeSettingsService.Get` | In-memory copy, read again after a minute (`storeSettingsTTL`), one read at a time (others get the copy meanwhile), cut off after `storeSettingsReadTimeout` (2 s) and detached from the request's cancellation (`context.WithoutCancel`). Never fails: on a read error it logs, serves the last copy (or `types.StandInStoreSettings()`, `{Name: "Pharmacy", ReceiptFooter: "Thank you"}`, when it never read one) and tries again after `storeSettingsRetry` (10 s). A row read replaces the copy whatever its `version` (a restored database shows within a minute), unless a save was made through this server while it was being read (`saves` counter), so a read that started first can't undo a save |
+| Service | `storeSettingsService.Get` | In-memory copy, read again after a minute (`storeSettingsTTL`), one read at a time (others get the copy meanwhile), read once at start-up from `main.go`, and before any copy exists requests wait on the read under way (`readDone`) rather than start their own; cut off after `storeSettingsReadTimeout` (2 s) and detached from the request's cancellation (`context.WithoutCancel`). Never fails: on a read error it logs, serves the last copy (or `types.StandInStoreSettings()`, `{Name: "Pharmacy", ReceiptFooter: "Thank you"}`, when it never read one) and tries again after `storeSettingsRetry` (10 s). A row read replaces the copy whatever its `version` (a restored database shows within a minute), unless a save was made through this server while it was being read (`saves` counter), so a read that started first can't undo a save |
 | Pages | `ServeV2`, `GetLoginPage`, `HTTPError.Render(w, r, tmpl)` | Read `types.StoreSettingsFrom(ctx)` (default name outside the stack). The shell injects all four fields as `window.__STORE__` through `toJSON` (`<`, `>`, `&` escaped) |
 | Screen | `useStoreSettings` | A shared ref started from `window.__STORE__`; `currentStore()` for the slip builders |
 
@@ -55,8 +55,8 @@ flowchart LR
 | Request | `save` | `PUT /admin/api/store-settings`, body `{name, address, phone, receipt_footer, version}` (version as loaded), `csrfFetch` |
 | Gate | `middleware.Auth` → `RequirePermissions(admin:access)` (`main.go` `/admin/` mount) → CSRF | No other key |
 | Controller | `storeSettingsController.Update` | User id from the session context (401 without); body capped at 16 KB |
-| Service | `storeSettingsService.Update` | A missing or 0 `version` is 400. `cleanStoreSettings`: tabs → spaces, any line ending → LF, each line trimmed, blank lines dropped; name 1-80 characters on one line, address ≤ 200 and ≤ 3 lines, phone ≤ 40 on one line, footer ≤ 200 and ≤ 3 lines, no control characters but line breaks (400 with the field's name). Then in `runInTx`: `FetchStoreSettingsForUpdateTx` (`FOR UPDATE`), version differs → 409 `code: "changed"`; nothing changed → returns the row, writes nothing; else `UpdateStoreSettingsTx` (version + 1, `updated_at`, `updated_by_id`) and `appendAudit` `store_settings`/`updated`, entity id 1, details `{field: {from, to}}` for changed fields only (shop details, values kept). After commit the cache is replaced |
-| Response | the saved row | `apply` replaces the form and calls `setStoreSettings`, so the sidebar updates at once. On `changed` the page reads the stored row into `loaded` (new version) but keeps the admin's typing, so Save puts it over the other admin's and Undo changes shows theirs; if that read fails, Save stays disabled and the admin is told to reload. "Saved." clears as soon as the form is edited again |
+| Service | `storeSettingsService.Update` | A missing or 0 `version` is 400. `cleanStoreSettings`: tabs → spaces, any line ending → LF, each line trimmed, blank lines dropped; name 1-80 characters on one line with at least one visible character (`hasVisibleCharacter`: not only zero-width or format characters), address ≤ 200 and ≤ 3 lines, phone ≤ 40 on one line, footer ≤ 200 and ≤ 3 lines, no control characters but line breaks and no direction overrides or isolates (`isDirectionControl`, U+202A-202E, U+2066-2069; emoji joiners are fine) (400 with the field's name). Then in `runInTx`: `FetchStoreSettingsForUpdateTx` (`FOR UPDATE`), version differs → 409 `code: "changed"`; nothing changed → returns the row, writes nothing; else `UpdateStoreSettingsTx` (version + 1, `updated_at`, `updated_by_id`) and `appendAudit` `store_settings`/`updated`, entity id 1, details `{field: {from, to}}` for changed fields only (shop details, values kept). After commit the cache is replaced |
+| Response | the saved row | `apply` replaces the form and calls `setStoreSettings`, so the sidebar updates at once. On `changed` the page reads the stored row: boxes this admin didn't edit take the stored values, edited boxes keep the typing (and the message names any box both admins changed), and `loaded` takes the new version, so the next Save carries only this admin's edits over the other's; if that read fails, Save stays disabled and the admin is told to reload. "Saved." clears as soon as the form is edited again |
 
 ## Permissions
 
@@ -84,7 +84,7 @@ Reading the details needs nothing: the name is on the sign-in and error pages, w
 - Two admins: the row is locked `FOR UPDATE` and the page's `version` must match, so the later save gets 409 `changed` instead of overwriting.
 - A save whose answer was lost: resending it gets 409 `changed` (the version moved); the form keeps the typing and takes the new version, so the next Save matches.
 - The in-memory copy belongs to one server process (`docs/deployment.md`); a change made straight in the database shows within a minute. Under multi-tenancy (T-029) the copy is keyed by pharmacy (T-171).
-- Open screens keep the details they loaded until their next page load.
+- Open screens keep the details they loaded until the page is reloaded (in-app navigation doesn't), and a reprint uses today's details, not those on the original. Live refresh — T-180.
 
 ## Configuration
 

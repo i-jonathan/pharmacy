@@ -30,11 +30,11 @@ In the sidebar, open **Administration**, then choose **Store**.
 - The store name shows in the sidebar, on the sign-in page, in the browser tab and on the "page not found" and error pages.
 - Receipts print the name, each line of the address, and "Tel:" with the phone at the top, and the footer lines at the bottom. Reprinted receipts from Sales History use the details as they are now.
 - Health check slips print the same name, address and phone at the top.
-- Other people's open screens, such as a till already open, show the new details after they move to another page or refresh. A receipt printed before then still has the old details.
+- Other people's open screens, such as a till already open, keep the old details until the page is reloaded (moving between pages inside the app doesn't do it). Reload open tills after a change, or their receipts keep the old details.
 
 ## Rules and limits
 
-- The store name is needed and can be up to 80 characters, on one line.
+- The store name is needed and can be up to 80 characters, on one line, with at least one visible character.
 - The address can be up to 200 characters over at most 3 lines. Blank lines are left out. Leave it empty to print no address.
 - The phone can be up to 40 characters on one line, for example two numbers separated by a slash.
 - The receipt footer can be up to 200 characters over at most 3 lines, for example a thank-you or your returns policy. Leave it empty to print no footer.
@@ -44,15 +44,17 @@ In the sidebar, open **Administration**, then choose **Store**.
 
 | You see | What it means | What to do |
 |---|---|---|
-| "Someone else saved the store details while you were editing. Your changes are still in the form: Save puts them over theirs, Undo changes shows theirs." | Another admin saved while you were editing. | Press **Save** to keep yours, or **Undo changes** to see theirs first. |
+| "Someone else saved the store details while you were editing. The form now shows their changes with yours: press Save to keep yours too." | Another admin saved while you were editing. The boxes you didn't touch now show their changes; yours are kept. | Press **Save**. |
+| "... and also changed the phone (or another box). The form shows their other changes with yours: Save keeps yours, Undo changes shows all of theirs." | You and the other admin changed the same box. | Decide which to keep: **Save** keeps yours, **Undo changes** shows theirs. |
+| "... and theirs couldn't be loaded. Reload the page, then make your changes again." | The connection dropped while fetching their changes. | Reload the page and make your change again. |
 | "Enter the store name." | The name box is empty. | Type the shop's name. |
 | "The address is too long: keep it to 200 characters." (or the name, phone or footer), "... can have at most 3 lines." or "... must be on one line." | A box has more than a receipt can carry. | Shorten it. |
 | "... has a character that can't be printed." | Something pasted in carried a hidden character. | Clear the box and type the text again. |
-| "Could not reach the server. Check the connection and save again." | The connection dropped, so the save may or may not have gone through. | Press **Save** again. If it had gone through, you'll see the "Someone else saved" message; press **Save** once more. |
+| "Could not reach the server. Check the connection and save again." | The connection dropped, so the save may or may not have gone through. | Press **Save** again. If it had gone through, you'll see a "Someone else saved" message; press **Save** once more. |
 
 ## Questions people ask
 
-**Why does the till still show the old name?** It loaded before the change. Moving to another page or refreshing shows the new one.
+**Why does the till still show the old name?** It loaded before the change. Reload the page in the browser to pick up the new one.
 
 **Can I add a logo or choose the colours?** Not yet; both are planned, as are more receipt options.
 

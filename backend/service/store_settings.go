@@ -47,6 +47,7 @@ type storeSettingsService struct {
 	cached   *types.StoreSettings // the last row read or saved; nil until one is
 	nextRead time.Time            // when Get reads the row again
 	reading  bool                 // a Get is reading it; others serve the copy meanwhile
+	readDone chan struct{}        // closed when that read ends; waited on while there's no copy
 	// saves counts the saves made through this server. A read keeps what it read only when no
 	// save happened while it was reading, so a read that started first can't undo a save.
 	saves uint64
@@ -67,7 +68,20 @@ func (s *storeSettingsService) Get(ctx context.Context) types.StoreSettings {
 		s.mu.Unlock()
 		return current
 	}
+	if s.reading {
+		// No copy yet (start-up): wait for the read under way rather than start another.
+		done := s.readDone
+		s.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.current()
+	}
 	s.reading = true
+	s.readDone = make(chan struct{})
 	saves := s.saves
 	s.mu.Unlock()
 
@@ -81,6 +95,7 @@ func (s *storeSettingsService) Get(ctx context.Context) types.StoreSettings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reading = false
+	close(s.readDone)
 	if err != nil {
 		log.Printf("store settings: read failed: %v", err)
 		s.nextRead = s.now().Add(storeSettingsRetry)
@@ -210,7 +225,7 @@ func cleanStoreSettings(req types.StoreSettingsRequest) (types.StoreSettings, er
 		{"The phone", s.Phone, storePhoneMax, 1},
 		{"The receipt footer", s.ReceiptFooter, storeFooterMax, storeMultiLineMax},
 	}
-	if s.Name == "" {
+	if !hasVisibleCharacter(s.Name) {
 		return s, httperror.BadRequest("Enter the store name.", nil)
 	}
 	for _, c := range checks {
@@ -226,7 +241,7 @@ func cleanStoreSettings(req types.StoreSettingsRequest) (types.StoreSettings, er
 				c.label+" can have at most "+strconv.Itoa(c.lines)+" lines.", nil)
 		}
 		for _, r := range c.value {
-			if r != '\n' && unicode.IsControl(r) {
+			if r != '\n' && (unicode.IsControl(r) || isDirectionControl(r)) {
 				return s, httperror.BadRequest(
 					c.label+" has a character that can't be printed.",
 					nil,
@@ -251,4 +266,21 @@ func storeSettingsChanges(from, to types.StoreSettings) map[string]map[string]st
 	add("phone", from.Phone, to.Phone)
 	add("receipt_footer", from.ReceiptFooter, to.ReceiptFooter)
 	return changes
+}
+
+// hasVisibleCharacter is false for text that would print blank, such as only zero-width spaces.
+func hasVisibleCharacter(v string) bool {
+	for _, r := range v {
+		if unicode.IsGraphic(r) && !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// isDirectionControl is a character that turns the text after it around (embeddings, overrides
+// and isolates), which would print a name or address reversed. Plain right-to-left text, and
+// the joiners inside emoji, are fine.
+func isDirectionControl(r rune) bool {
+	return (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
 }

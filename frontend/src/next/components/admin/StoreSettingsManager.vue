@@ -130,6 +130,9 @@ import { readError } from "../../lib/api.js";
 import { setStoreSettings } from "../../composables/useStoreSettings.js";
 
 const FIELDS = ["name", "address", "phone", "receipt_footer"];
+const LABELS = {
+  name: "the store name", address: "the address", phone: "the phone", receipt_footer: "the receipt footer",
+};
 
 const loading = ref(true);
 const loadError = ref("");
@@ -210,11 +213,22 @@ async function save() {
         }).catch(() => null);
         if (fresh?.ok) {
           const stored = await fresh.json();
+          // Take theirs for every box this admin left alone, so the next Save only carries
+          // this admin's own edits and can't quietly undo the other admin's.
+          const both = [];
+          for (const f of FIELDS) {
+            const edited = form[f] !== loaded.value[f];
+            if (!edited) form[f] = stored[f] ?? "";
+            else if (stored[f] !== loaded.value[f] && stored[f] !== form[f]) both.push(LABELS[f]);
+          }
           loaded.value = stored;
           setStoreSettings(stored);
-          saveError.value =
-            "Someone else saved the store details while you were editing. Your changes are still " +
-            "in the form: Save puts them over theirs, Undo changes shows theirs.";
+          saveError.value = both.length
+            ? "Someone else saved the store details while you were editing, and also changed " +
+              both.join(" and ") +
+              ". The form shows their other changes with yours: Save keeps yours, Undo changes shows all of theirs."
+            : "Someone else saved the store details while you were editing. The form now shows " +
+              "their changes with yours: press Save to keep yours too.";
         } else {
           // Without the stored version every Save would be refused the same way.
           needsReload.value = true;

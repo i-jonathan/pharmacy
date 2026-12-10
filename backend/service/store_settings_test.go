@@ -136,6 +136,8 @@ func TestStoreSettingsUpdateRefusesBadInput(t *testing.T) {
 		"phone line break":  func(r *types.StoreSettingsRequest) { r.Phone = "0803\n0804" },
 		"long footer":       func(r *types.StoreSettingsRequest) { r.ReceiptFooter = strings.Repeat("a", 201) },
 		"control char":      func(r *types.StoreSettingsRequest) { r.ReceiptFooter = "Thanks\x07" },
+		"invisible name":    func(r *types.StoreSettingsRequest) { r.Name = "\u200b\u200b" },
+		"reversed address":  func(r *types.StoreSettingsRequest) { r.Address = "\u202eLagos" },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -325,6 +327,39 @@ func TestStoreSettingsServesTheCopyWhileReading(t *testing.T) {
 	svc.reading = true
 	if got := svc.Get(context.Background()).Name; got != "Primocrest Pharmacy" {
 		t.Fatalf("got %q", got)
+	}
+	if repo.reads != 1 {
+		t.Fatalf("reads %d, want 1", repo.reads)
+	}
+}
+
+func TestStoreSettingsEmojiNameIsAccepted(t *testing.T) {
+	repo := newFakeStore()
+	req := validStoreRequest()
+	req.Name = "\U0001F468\u200d\u2695\ufe0f Care Pharmacy"
+	if _, err := NewStoreSettingsService(repo).Update(context.Background(), 7, req); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// At start-up, with no copy yet, requests wait for the read under way instead of each reading.
+func TestStoreSettingsFirstReadIsShared(t *testing.T) {
+	repo := newFakeStore()
+	svc := NewStoreSettingsService(repo).(*storeSettingsService)
+	release := make(chan struct{})
+	started := make(chan struct{})
+	repo.duringRead = func() {
+		close(started)
+		<-release
+	}
+	first := make(chan string)
+	go func() { first <- svc.Get(context.Background()).Name }()
+	<-started
+	second := make(chan string)
+	go func() { second <- svc.Get(context.Background()).Name }()
+	close(release)
+	if a, b := <-first, <-second; a != "Primocrest Pharmacy" || b != "Primocrest Pharmacy" {
+		t.Fatalf("got %q and %q", a, b)
 	}
 	if repo.reads != 1 {
 		t.Fatalf("reads %d, want 1", repo.reads)

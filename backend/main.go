@@ -134,6 +134,7 @@ func run(settingsFiles []string) int {
 
 	// The pharmacy's name and receipt details (T-030), read by every page from memory.
 	storeSettings := service.NewStoreSettingsService(store)
+	storeSettings.Get(context.Background()) // read once now, so the first pages have the name
 
 	r := router.InitRouter()
 	r.HandleFunc("GET /csrf-token", middleware.CSRFTokenHandler)
@@ -233,9 +234,10 @@ func run(settingsFiles []string) int {
 	})
 
 	middlewareStack := middleware.CreateStack(
-		middleware.StoreSettings(storeSettings.Get),
 		middleware.CSRFMiddleware,
 		middleware.Logging,
+		// After Logging, so the occasional read of the settings shows in a request's time.
+		middleware.StoreSettings(storeSettings.Get),
 	)
 
 	// /ws skips the stack (Logging's writer cannot hijack the upgrade) but still needs a session.
