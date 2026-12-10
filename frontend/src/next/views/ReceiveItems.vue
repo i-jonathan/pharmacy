@@ -168,11 +168,11 @@
           <select
             id="related-purchase-order"
             v-model.number="relatedOrderId"
-            :disabled="orderLoading || submitting"
+            :disabled="orderLoading || submitting || newProductSaving"
             class="w-full text-sm border border-border rounded-md px-3 py-2 bg-background text-foreground outline-none focus:ring-1 focus:ring-ring disabled:opacity-60"
             @change="pickPurchaseOrder(relatedOrderId)"
           >
-            <option :value="0">{{ orderChoices.length ? "None" : "None (no orders are waiting for stock)" }}</option>
+            <option :value="0">{{ openOrdersLoaded && !orderChoices.length ? "None (no orders to choose from)" : "None" }}</option>
             <optgroup v-for="group in orderGroups" :key="group.label" :label="group.label">
               <option v-for="o in group.orders" :key="o.id" :value="o.id">{{ orderChoiceLabel(o) }}</option>
             </optgroup>
@@ -320,7 +320,7 @@
                     <div class="text-[11px] text-muted-foreground">{{ item.manufacturer || '' }}</div>
                     <div v-if="item.purchase_order_item_id" class="text-[11px] text-primary">{{ purchaseOrderNumber }} · {{ item._poOutstanding ?? '?' }} outstanding</div>
                     <div v-else-if="purchaseOrder" class="text-[11px] text-muted-foreground">{{ unlinkedNote(item) }}</div>
-                    <button v-if="linkingLine && !item.purchase_order_item_id" type="button" class="text-left text-[11px] text-primary underline" @click="linkRow(item)">This is {{ linkingLine.name }}</button>
+                    <button v-if="linkingLine && !item.purchase_order_item_id && !onAnotherLine(item, linkingLine)" type="button" class="text-left text-[11px] text-primary underline" @click="linkRow(item)">This is {{ linkingLine.name }}</button>
                     <div v-if="item._poNote" class="text-[11px] italic text-muted-foreground">{{ item._poNote }}</div>
                   </td>
                   <td class="px-3 py-2.5">
@@ -465,6 +465,7 @@ const purchaseOrderNumber = computed(() => purchaseOrder.value ? orderNumber(pur
 // (prefilled), or picked here as the related order, which only links the rows the user enters.
 const prefilled = ref(false);
 const openOrders = ref([]);
+const openOrdersLoaded = ref(false);
 const openOrdersError = ref(false);
 const relatedOrderId = ref(0);
 const orderLoading = ref(false);
@@ -740,6 +741,13 @@ function linkMatchingRows() {
   }
 }
 
+// An order can't list a product twice (the server would refuse every later edit of it), so a product
+// with a line of its own is never linked to an unregistered one.
+function onAnotherLine(item, line) {
+  return purchaseOrder.value.items.some((l) => l.id !== line.id && l.product_id === item.id)
+    || items.value.some((i) => i.id === item.id && i.purchase_order_item_id && i.purchase_order_item_id !== line.id);
+}
+
 // "Link existing product" for a product that is already on the receipt.
 function linkRow(item) {
   if (claimPurchaseOrderLine(item, linkingLine.value, { fill: false })) linkMatchingRows();
@@ -759,6 +767,10 @@ function claimPurchaseOrderLine(item, line, { fill = prefilled.value } = {}) {
     showToast(line.name + " must be received as the product it was ordered as", "error");
     return false;
   }
+  if (!line.product_id && onAnotherLine(item, line)) {
+    showToast(item.name + " already has its own line on " + purchaseOrderNumber.value, "error");
+    return false;
+  }
   const sharing = items.value.filter((i) => i !== item && i.purchase_order_item_id === line.id);
   if (sharing.some((i) => i.id !== item.id)) {
     showToast(line.name + " is already on this receipt as another product", "error");
@@ -776,12 +788,20 @@ function claimPurchaseOrderLine(item, line, { fill = prefilled.value } = {}) {
 
 // A restored receipt whose order can no longer be used would otherwise keep rows pointing at it
 // and could never be submitted. Receive those rows as ordinary stock instead.
-function unlinkPurchaseOrderRows() {
-  for (const row of items.value) {
+function unlinkPurchaseOrderRows(which = () => true) {
+  for (const row of items.value.filter(which)) {
     row.purchase_order_item_id = 0;
     delete row._poOutstanding;
     delete row._poNote;
   }
+}
+
+// Unlink the rows whose line is no longer on the order; returns their names.
+function unlinkRemovedLines(order) {
+  const isRemoved = (row) => row.purchase_order_item_id && !order.items.some((l) => l.id === row.purchase_order_item_id);
+  const names = [...new Set(items.value.filter(isRemoved).map((row) => row.name))];
+  unlinkPurchaseOrderRows(isRemoved);
+  return names;
 }
 
 function clearPurchaseOrder() {
@@ -862,7 +882,8 @@ async function saveNewProduct() {
       _errors: {}, _priceOptions: [], _suggestedPrice: undefined,
     });
     if (poLine) {
-      claimPurchaseOrderLine(items.value[items.value.length - 1], poLine);
+      // Only while the line is on the order in use: the order can have changed since.
+      if (purchaseOrder.value?.items.some((l) => l.id === poLine.id)) claimPurchaseOrderLine(items.value[items.value.length - 1], poLine);
       if (purchaseOrderProductTarget.value === poLine) purchaseOrderProductTarget.value = null;
     }
     showToast("Product created and added"); refocusSearch();
@@ -874,7 +895,7 @@ async function saveNewProduct() {
 async function holdReceipt() {
   submitting.value = true;
   try {
-    const p = { reference: heldReference.value, payload: { supplier: supplier.value.trim(), purchase_order_id: purchaseOrder.value?.id || 0, products: items.value.map(i => ({ id: i.id, purchase_order_item_id: i.purchase_order_item_id || 0, name: i.name, manufacturer: i.manufacturer, barcode: i.barcode, cost_price: i.cost_price, selling_price: i.selling_price, quantity: i.quantity, expiry: i.expiry || null, price_options_changes: (i._priceOptions || []).map(po => ({ id: po.id, name: po.name, selling_price: po.price, quantity_per_unit: po.qty || 1 })) })) } };
+    const p = { reference: heldReference.value, payload: { supplier: supplier.value.trim(), purchase_order_id: purchaseOrder.value?.id || 0, prefilled: prefilled.value, products: items.value.map(i => ({ id: i.id, purchase_order_item_id: i.purchase_order_item_id || 0, name: i.name, manufacturer: i.manufacturer, barcode: i.barcode, cost_price: i.cost_price, selling_price: i.selling_price, quantity: i.quantity, expiry: i.expiry || null, price_options_changes: (i._priceOptions || []).map(po => ({ id: po.id, name: po.name, selling_price: po.price, quantity_per_unit: po.qty || 1 })) })) } };
     const r = await csrfFetch(`${API}/inventory/receive-items/hold`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
     if (!r.ok) throw new Error("Failed to hold");
     view.value = VIEW_DASHBOARD; showToast("Receipt saved as draft"); fetchDashboard();
@@ -958,15 +979,25 @@ function purchaseOrderExcess() {
 // The outstanding figures were read when the order was opened, and the server no longer refuses a
 // line that goes over. Someone else may have received against the order since, so read it again
 // before deciding whether to warn. If it cannot be read, the figures from opening are used.
+// Returns false when a line on this receipt was removed from the order: its rows are unlinked, and
+// the user looks at them before sending.
 async function refreshPurchaseOrderOutstanding() {
-  if (!purchaseOrder.value || !items.value.some((i) => i.purchase_order_item_id)) return;
+  if (!purchaseOrder.value || !items.value.some((i) => i.purchase_order_item_id)) return true;
   const id = purchaseOrder.value.id;
   try {
     const r = await fetch(`${API}/inventory/purchase-orders/${id}`);
-    if (!r.ok) return;
+    if (!r.ok) return true;
     const order = await r.json();
-    if (purchaseOrder.value?.id === id) syncRowsWithOrder(order);
-  } catch {}
+    if (purchaseOrder.value?.id !== id) return true;
+    const removed = unlinkRemovedLines(order);
+    syncRowsWithOrder(order);
+    if (!removed.length) return true;
+    purchaseOrder.value = order;
+    pendingPurchaseOrderItems.value = order.items.filter((l) => !l.product_id && outstandingOf(l) > 0 && !items.value.some((i) => i.purchase_order_item_id === l.id));
+    linkMatchingRows();
+    validationErrors.value.global = purchaseOrderNumber.value + " was changed and no longer has: " + removed.join(", ") + ". Check the items, then press Receive again.";
+    return false;
+  } catch { return true; }
 }
 
 // Set what is still outstanding on each receipt row from the order's current lines. A row whose
@@ -981,9 +1012,15 @@ function syncRowsWithOrder(order) {
   }
 }
 
+// Busy from the first step, so the related order can't be changed between re-reading it and sending.
 async function receiveItems() {
-  if (!validate()) return;
-  await refreshPurchaseOrderOutstanding();
+  if (submitting.value || orderLoading.value || !validate()) return;
+  submitting.value = true;
+  try { await sendReceipt(); } finally { submitting.value = false; }
+}
+
+async function sendReceipt() {
+  if (!(await refreshPurchaseOrderOutstanding())) return;
   const excess = purchaseOrderExcess();
   if (excess.length) {
     const ok = await confirm({
@@ -1003,7 +1040,6 @@ async function receiveItems() {
     showToast("Your previous attempt may have been saved. Check Received History first. If it is not there, press Receive again to save these changes as a new receipt.", "error");
     return;
   }
-  submitting.value = true;
   try {
     const p = { supplier: supplier.value.trim(), purchase_order_id: items.value.some(i => i.purchase_order_item_id) ? (purchaseOrder.value?.id || 0) : 0, held_receiving_reference: heldReference.value, idempotency_key: currentReceiptKey(), products: items.value.map(i => ({ id: i.id, purchase_order_item_id: i.purchase_order_item_id || 0, barcode: i.barcode || "", cost_price: num(i.cost_price), selling_price: num(i.selling_price), quantity: Math.max(1, num(i.quantity)), expiry: i.expiry && i.expiry.trim() ? i.expiry.split("T")[0] + "T00:00:00Z" : new Date().toISOString().split("T")[0] + "T00:00:00Z", price_options_changes: (i._priceOptions || []).map(po => ({ id: po.id, name: po.name || "", selling_price: num(po.price), quantity_per_unit: Math.max(1, po.qty || 1) })) })) };
     const r = await csrfFetch(`${API}/inventory/receive-items`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }).catch(() => { throw new NoResponse(); });
@@ -1018,8 +1054,8 @@ async function receiveItems() {
     else {
       // The server answered with an error, so nothing was stored. Edits made now are a new receipt.
       receiptKey = ""; uncertainAttempt = "";
-      if (purchaseOrder.value && /purchase order is already|purchase order was not found|does not belong to this purchase order/.test(e.message || "")) {
-        // The order was closed or completed while this receipt was open. Detach the rows so the
+      if (purchaseOrder.value && /purchase order is already|purchase order was not found|does not belong to this purchase order|purchase order has not been approved/.test(e.message || "")) {
+        // The order was closed, completed or pulled back to a draft while this receipt was open. Detach the rows so the
         // delivery can still be recorded, as ordinary stock, once the user has checked them.
         showToast(purchaseOrderNumber.value + " is no longer open. The items were unlinked from it; check them and press Receive to record them as ordinary stock.", "error");
         unlinkPurchaseOrderRows();
@@ -1030,7 +1066,6 @@ async function receiveItems() {
       }
     }
   }
-  finally { submitting.value = false; }
 }
 
 function onBeforeUnload(e) {
@@ -1084,7 +1119,8 @@ function restoreHeldData() {
       view.value = VIEW_RECEIPT;
       showToast("Held receipt restored");
     }
-    if (payload.purchase_order_id) loadPurchaseOrder(payload.purchase_order_id, { restore: true });
+    // Drafts held before the related order picker have no flag; they all came from a Receive button.
+    if (payload.purchase_order_id) loadPurchaseOrder(payload.purchase_order_id, { restore: true, fill: payload.prefilled !== false });
   } catch (e) {
     console.error("Failed to restore held data:", e);
   }
@@ -1101,11 +1137,12 @@ onMounted(() => {
 // === Purchase orders ===
 // The approved orders still waiting for stock, for the related order picker.
 async function fetchOpenOrders() {
-  openOrdersError.value = false;
+  openOrdersError.value = false; openOrdersLoaded.value = false;
   try {
     const r = await fetch(`${API}/inventory/purchase-orders?view=active`);
     if (!r.ok) throw new Error();
     openOrders.value = await r.json();
+    openOrdersLoaded.value = true;
   } catch { openOrdersError.value = true; }
 }
 watch(view, (v) => { if (v === VIEW_RECEIPT) fetchOpenOrders(); });
@@ -1156,17 +1193,17 @@ async function pickPurchaseOrder(id) {
 // Load an order to receive against. Lines whose product is known are added with their outstanding
 // quantity; lines for items that are not products yet wait in the banner until they are registered or
 // linked. When restoring a held receipt the rows are already there, so only the banner is rebuilt.
-async function loadPurchaseOrder(id, { restore = false } = {}) {
+async function loadPurchaseOrder(id, { restore = false, fill = true } = {}) {
   const load = ++orderLoad;
   orderLoading.value = true;
   try {
-    await openPurchaseOrder(id, restore, () => load === orderLoad);
+    await openPurchaseOrder(id, restore, fill, () => load === orderLoad);
   } finally {
     if (load === orderLoad) orderLoading.value = false;
   }
 }
 
-async function openPurchaseOrder(id, restore, isCurrent) {
+async function openPurchaseOrder(id, restore, fill, isCurrent) {
   let order;
   try {
     order = await fetchReceivableOrder(id);
@@ -1184,7 +1221,8 @@ async function openPurchaseOrder(id, restore, isCurrent) {
     validationErrors.value = { supplier: false, global: "" };
     fetchCategories();
   }
-  prefilled.value = !restore;
+  if (restore) unlinkRemovedLines(order);
+  prefilled.value = fill;
   purchaseOrder.value = order;
   fillSupplier(order);
 

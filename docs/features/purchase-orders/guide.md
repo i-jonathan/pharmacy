@@ -75,7 +75,7 @@ Use this when only part of an order arrived, or the delivery is mixed: nothing i
 2. Under the supplier, choose the order in **Related purchase order (optional)**. Only approved orders still waiting for stock are listed; those from the supplier you typed come first. If the supplier is empty, it is filled in from the order. You can also choose the order after entering the items.
 3. Add the products that arrived and type their quantities. An item waiting on the order shows "PO-*NNNNN* · *N* outstanding" and counts as received against it. Any other item says it goes into stock only.
 4. If the same product came with two expiry dates, add it twice; both rows count towards the order.
-5. For an ordered item that wasn't a product yet, click **Create product**, or **Link existing product** and then pick it in the search or click "This is *item*" on a row you already entered.
+5. For an ordered item that wasn't a product yet, click **Create product**, or **Link existing product** and then pick it in the search or click "This is *item*" on a row you already entered. A product that already has its own line on the order can't be linked to a second one.
 6. Click **Receive Items**. Whatever you didn't enter stays outstanding on the order.
 
 Changing the related order, or setting it back to **None**, keeps the items and quantities you entered.
@@ -143,7 +143,7 @@ Click **View** for the full list of items with Ordered, Received and Outstanding
 
 **Can I send the order to the supplier before it's approved?** A draft's PDF is stamped DRAFT. Wait for approval, then send the approved PDF.
 
-**Why don't I see other people's orders?** Cashiers only see the orders they created. Managers see all of them.
+**Can I see other people's orders?** Yes. Cashiers and managers see everyone's orders, drafts included.
 
 ## Related
 
