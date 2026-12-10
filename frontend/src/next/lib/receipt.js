@@ -11,8 +11,10 @@
 //   returns?: [{ name, qty, refund }],
 //   reprint?: { at } | true                            marks the slip as a copy
 // }
+//
+// The header (name, address, phone) and the footer come from the store settings (T-030).
 
-const STORE_NAME = "Primocrest Pharmacy";
+import { currentStore } from "../composables/useStoreSettings.js";
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -21,6 +23,26 @@ export function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+// storeHeaderHtml is the slip's top: the name, then the address (its line breaks kept) and phone
+// when set. The health slip uses it too.
+export function storeHeaderHtml(store = currentStore()) {
+  const lines = String(store.address || "")
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => `<div class="center small">${escapeHtml(line)}</div>`)
+    .join("");
+  const phone = store.phone ? `<div class="center small">Tel: ${escapeHtml(store.phone)}</div>` : "";
+  return `<div class="center bold big">${escapeHtml(store.name)}</div>${lines}${phone}`;
+}
+
+function footerHtml(store = currentStore()) {
+  return String(store.receipt_footer || "")
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => `<div class="center small">${escapeHtml(line)}</div>`)
+    .join("");
 }
 
 function money(n) {
@@ -79,7 +101,7 @@ export function buildReceiptHtml(r) {
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #fff; }
   body { width: 72mm; margin: 0 auto; padding: 4mm 2mm; font-family: monospace; font-size: 12px; line-height: 1.35; color: #000; }
-  .center { text-align: center; }
+  .center { text-align: center; overflow-wrap: anywhere; }
   .bold { font-weight: bold; }
   .big { font-size: 14px; }
   .small { font-size: 11px; }
@@ -92,7 +114,7 @@ export function buildReceiptHtml(r) {
 </style>
 </head>
 <body>
-  <div class="center bold big">${STORE_NAME}</div>
+  ${storeHeaderHtml()}
   <div class="center small">${escapeHtml(when(r.date))}${
     r.receiptNumber ? " &middot; #" + escapeHtml(r.receiptNumber) : ""
   }</div>
@@ -107,7 +129,7 @@ export function buildReceiptHtml(r) {
   ${returns}
   <hr/>
   ${r.customer ? `<div class="center small">Customer: ${escapeHtml(r.customer)}</div>` : ""}
-  <div class="center small" style="margin-top:6px">Thank you</div>
+  <div style="margin-top:6px">${footerHtml()}</div>
 </body>
 </html>`;
 }

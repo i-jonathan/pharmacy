@@ -11,9 +11,7 @@
 //
 // Nothing here judges a number: no "normal", "high" or colours, on purpose.
 
-import { escapeHtml, printReceiptHtml } from "./receipt.js";
-
-const STORE_NAME = "Primocrest Pharmacy";
+import { escapeHtml, printReceiptHtml, storeHeaderHtml } from "./receipt.js";
 
 // How the glucose context reads on the slip and the screen.
 export const GLUCOSE_CONTEXTS = [
@@ -75,7 +73,7 @@ export function buildHealthSlipHtml(s) {
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #fff; }
   body { width: 72mm; margin: 0 auto; padding: 4mm 2mm; font-family: monospace; font-size: 12px; line-height: 1.45; color: #000; }
-  .center { text-align: center; }
+  .center { text-align: center; overflow-wrap: anywhere; }
   .bold { font-weight: bold; }
   .big { font-size: 14px; }
   .small { font-size: 11px; }
@@ -86,7 +84,7 @@ export function buildHealthSlipHtml(s) {
 </style>
 </head>
 <body>
-  <div class="center bold big">${STORE_NAME}</div>
+  ${storeHeaderHtml()}
   <hr/>
   <div class="bold">Health check</div>
   ${copy}

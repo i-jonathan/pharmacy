@@ -7,5 +7,6 @@ if (root) {
   createApp(LoginPage, {
     csrfToken: root.dataset.csrfToken || "",
     hasLoginError: root.dataset.loginError === "true",
+    storeName: root.dataset.storeName || "Pharmacy",
   }).mount(root);
 }
