@@ -69,6 +69,12 @@ func (s *adminService) GetModules(_ context.Context) []types.AdminModuleInfo {
 			Path:        "categories",
 		},
 		{
+			Name:        "Store",
+			Description: "The pharmacy's name, address and phone, and the receipt footer",
+			Icon:        "store",
+			Path:        "store",
+		},
+		{
 			Name:        "Backups",
 			Description: "Daily database backups, the copy, and Back up now",
 			Icon:        "database-backup",

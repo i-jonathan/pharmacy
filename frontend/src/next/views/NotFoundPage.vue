@@ -50,7 +50,7 @@
       </div>
 
       <div class="border-t border-border bg-muted/30 px-6 py-4 text-xs text-muted-foreground sm:px-12">
-        Primocrest Pharmacy
+        {{ store.name }}
       </div>
     </section>
   </main>
@@ -58,6 +58,9 @@
 
 <script setup>
 import { ArrowLeft, ArrowRight, Search } from "lucide-vue-next";
+import { useStoreSettings } from "../composables/useStoreSettings.js";
+
+const { store } = useStoreSettings();
 
 function goBack() {
   if (window.history.length > 1) window.history.back();

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"pharmacy/config"
 	"pharmacy/internal/constant"
+	"pharmacy/internal/types"
 	"pharmacy/model"
 	"pharmacy/service"
 	"strings"
@@ -49,6 +50,7 @@ func (c *userController) GetLoginPage(w http.ResponseWriter, r *http.Request) {
 	err := c.template.ExecuteTemplate(w, "login-v2.html", map[string]any{
 		"CSRFToken":  csrf.Token(r),
 		"LoginError": r.URL.Query().Has("error"),
+		"StoreName":  types.StoreSettingsFrom(r.Context()).Name,
 	})
 	if err != nil {
 		http.Error(w, "render error", http.StatusInternalServerError)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"pharmacy/internal/types"
 )
 
 type HTTPError struct {
@@ -42,12 +43,14 @@ func (e *HTTPError) JSONRespond(w http.ResponseWriter) {
 	json.NewEncoder(w).Encode(body)
 }
 
-func (e *HTTPError) Render(w http.ResponseWriter, tmpl *template.Template) {
+// Render shows the error page, named for the store in the request's context.
+func (e *HTTPError) Render(w http.ResponseWriter, r *http.Request, tmpl *template.Template) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(e.Code)
 	err := tmpl.ExecuteTemplate(w, "error.html", map[string]any{
-		"Code":    e.Code,
-		"Message": e.Message,
+		"Code":      e.Code,
+		"Message":   e.Message,
+		"StoreName": types.StoreSettingsFrom(r.Context()).Name,
 	})
 	if err != nil {
 		// Fallback if template rendering fails

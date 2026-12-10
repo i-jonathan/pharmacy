@@ -21,7 +21,7 @@ func InitUserRouter(
 	userMux.HandleFunc("/logout", userController.LogoutHandler)
 
 	userMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		httperror.NotFound("User Page Not Found", nil).Render(w, tmpl)
+		httperror.NotFound("User Page Not Found", nil).Render(w, r, tmpl)
 	})
 
 	return http.StripPrefix("/user", userMux)

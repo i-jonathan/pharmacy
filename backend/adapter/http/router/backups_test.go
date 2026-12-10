@@ -46,7 +46,7 @@ func backupRequest(method, path string, userID int) *http.Request {
 func TestBackUpNowRunsAsTheSignedInUser(t *testing.T) {
 	svc := &fakeBackupService{}
 	rec := httptest.NewRecorder()
-	InitAdminRouter(nil, svc, errorPage).ServeHTTP(rec, backupRequest(http.MethodPost,
+	InitAdminRouter(nil, svc, nil, errorPage).ServeHTTP(rec, backupRequest(http.MethodPost,
 		"/admin/api/backups", 7))
 
 	if rec.Code != http.StatusAccepted || svc.ranBy != 7 {
@@ -60,7 +60,7 @@ func TestBackUpNowRunsAsTheSignedInUser(t *testing.T) {
 
 func TestBackUpNowWhileOneRuns(t *testing.T) {
 	rec := httptest.NewRecorder()
-	InitAdminRouter(nil, &fakeBackupService{busy: true}, errorPage).ServeHTTP(rec,
+	InitAdminRouter(nil, &fakeBackupService{busy: true}, nil, errorPage).ServeHTTP(rec,
 		backupRequest(http.MethodPost, "/admin/api/backups", 7))
 
 	var body map[string]string
@@ -73,7 +73,7 @@ func TestBackUpNowWhileOneRuns(t *testing.T) {
 func TestBackUpNowNeedsASignedInUser(t *testing.T) {
 	svc := &fakeBackupService{}
 	rec := httptest.NewRecorder()
-	InitAdminRouter(nil, svc, errorPage).ServeHTTP(rec, backupRequest(http.MethodPost,
+	InitAdminRouter(nil, svc, nil, errorPage).ServeHTTP(rec, backupRequest(http.MethodPost,
 		"/admin/api/backups", 0))
 	if rec.Code != http.StatusUnauthorized || svc.ranBy != 0 {
 		t.Fatalf("expected 401 and no backup, got %d", rec.Code)
@@ -81,7 +81,7 @@ func TestBackUpNowNeedsASignedInUser(t *testing.T) {
 }
 
 func TestBackupStatusAndWarning(t *testing.T) {
-	handler := InitAdminRouter(nil, &fakeBackupService{}, errorPage)
+	handler := InitAdminRouter(nil, &fakeBackupService{}, nil, errorPage)
 	for path, want := range map[string]string{
 		"/admin/api/backups":         `"keep_days":14`,
 		"/admin/api/backups/warning": `"level":"error"`,

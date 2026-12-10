@@ -54,7 +54,7 @@ func (f *fakeAdminService) CreateUser(
 
 func TestAdminCreateUserPassesTheRequestAndActor(t *testing.T) {
 	svc := &fakeAdminService{}
-	handler := InitAdminRouter(svc, nil, errorPage)
+	handler := InitAdminRouter(svc, nil, nil, errorPage)
 	body := `{"username":"ada","password":"ten chars!","role_id":3}`
 	req := httptest.NewRequest(http.MethodPost, "/admin/api/users", strings.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), constant.UserIDKey, 7))
@@ -79,7 +79,7 @@ func TestAdminCreateUserPassesTheRequestAndActor(t *testing.T) {
 
 func TestAdminCreateUserNeedsASignedInUser(t *testing.T) {
 	svc := &fakeAdminService{}
-	handler := InitAdminRouter(svc, nil, errorPage)
+	handler := InitAdminRouter(svc, nil, nil, errorPage)
 	body := `{"username":"ada","password":"ten chars!","role_id":3}`
 	req := httptest.NewRequest(http.MethodPost, "/admin/api/users", strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -94,7 +94,7 @@ func TestAdminCreateUserNeedsASignedInUser(t *testing.T) {
 
 func TestAdminCreateUserRefusesAnOversizedBody(t *testing.T) {
 	svc := &fakeAdminService{}
-	handler := InitAdminRouter(svc, nil, errorPage)
+	handler := InitAdminRouter(svc, nil, nil, errorPage)
 	big := `{"username":"ada","password":"` + strings.Repeat("x", 32*1024) + `","role_id":3}`
 	req := httptest.NewRequest(http.MethodPost, "/admin/api/users", strings.NewReader(big))
 	req = req.WithContext(context.WithValue(req.Context(), constant.UserIDKey, 7))
@@ -114,7 +114,7 @@ func (f *fakeAdminService) ResetUserPassword(_ context.Context, userID int, pass
 
 func TestAdminResetPasswordRefusesAnOversizedBody(t *testing.T) {
 	svc := &fakeAdminService{}
-	handler := InitAdminRouter(svc, nil, errorPage)
+	handler := InitAdminRouter(svc, nil, nil, errorPage)
 	big := `{"new_password":"` + strings.Repeat("x", 32*1024) + `"}`
 	req := httptest.NewRequest(
 		http.MethodPost, "/admin/api/users/5/reset-password", strings.NewReader(big),
@@ -130,7 +130,7 @@ func TestAdminResetPasswordRefusesAnOversizedBody(t *testing.T) {
 
 func TestRecoveryCannotBeSetOverTheWeb(t *testing.T) {
 	svc := &fakeAdminService{}
-	handler := InitAdminRouter(svc, nil, errorPage)
+	handler := InitAdminRouter(svc, nil, nil, errorPage)
 	body := `{"username":"ada","password":"ten chars!","role_id":3,"recovery":true,"Recovery":true}`
 	req := httptest.NewRequest(http.MethodPost, "/admin/api/users", strings.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), constant.UserIDKey, 7))
@@ -148,7 +148,7 @@ func TestAdminSignOutUserPassesTheUserAndActor(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/admin/api/users/5/sign-out", nil)
 	req = req.WithContext(context.WithValue(req.Context(), constant.UserIDKey, 1))
 	rec := httptest.NewRecorder()
-	InitAdminRouter(svc, nil, errorPage).ServeHTTP(rec, req)
+	InitAdminRouter(svc, nil, nil, errorPage).ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent || svc.signedOut != 5 || svc.actorID != 1 {
 		t.Fatalf("want user 5 signed out by 1 (204), got %d: %d by %d",
 			rec.Code, svc.signedOut, svc.actorID)

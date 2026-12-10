@@ -29,7 +29,7 @@ func InitSalesRouter(svc service.SaleService, tmpl *template.Template) http.Hand
 	saleMux.HandleFunc(http.MethodGet+" /api/held", saleController.FetchHeldTransactionsJSON)
 
 	saleMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		httperror.NotFound("Sales Page Not Found", nil).Render(w, tmpl)
+		httperror.NotFound("Sales Page Not Found", nil).Render(w, r, tmpl)
 	})
 	return http.StripPrefix("/sales", saleMux)
 }

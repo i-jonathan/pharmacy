@@ -7,8 +7,8 @@
     <!-- Logo -->
     <div class="flex items-center h-14 px-4 border-b border-border">
       <PillBottle :stroke-width="1.5" :size="22" class="text-foreground shrink-0" />
-      <span v-if="!collapsed || mobileOpen" class="ml-3 truncate text-base font-semibold tracking-tight lg:block">
-        Primocrest <span class="font-normal text-muted-foreground">Pharmacy</span>
+      <span v-if="!collapsed || mobileOpen" class="ml-3 truncate text-base font-semibold tracking-tight lg:block" :title="store.name">
+        {{ store.name }}
       </span>
     </div>
 
@@ -152,6 +152,7 @@ import PermissionGate from "./PermissionGate.vue";
 import { usePermissions } from "../composables/usePermissions.js";
 import { usePendingPurchaseOrders } from "../composables/usePendingPurchaseOrders.js";
 import { useBackupWarning } from "../composables/useBackupWarning.js";
+import { useStoreSettings } from "../composables/useStoreSettings.js";
 import { useStockFlags } from "../composables/useStockFlags.js";
 import { useWhatsNew } from "../composables/useWhatsNew.js";
 
@@ -165,6 +166,7 @@ defineEmits(["toggle-collapse", "toggle-theme", "open-admin", "close-mobile"]);
 
 const route = useRoute();
 const { hasPermission } = usePermissions();
+const { store } = useStoreSettings();
 const canUsePurchaseOrders = computed(
   () => hasPermission("purchaseorder:draft") || hasPermission("purchaseorder:approve"),
 );

@@ -340,4 +340,14 @@ type PharmacyRepository interface {
 	CustomerRepository
 	HealthCheckRepository
 	BackupRepository
+	StoreSettingsRepository
+}
+
+// StoreSettingsRepository reads and writes the one store_settings row (T-030).
+type StoreSettingsRepository interface {
+	FetchStoreSettings(ctx context.Context) (types.StoreSettings, error)
+	FetchStoreSettingsForUpdateTx(ctx context.Context, tx *sqlx.Tx) (types.StoreSettings, error)
+	UpdateStoreSettingsTx(
+		ctx context.Context, tx *sqlx.Tx, s types.StoreSettings, userID int,
+	) (types.StoreSettings, error)
 }

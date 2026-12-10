@@ -5,7 +5,12 @@ import { Eye, EyeOff, Moon, Sun } from "lucide-vue-next";
 const props = defineProps({
   csrfToken: { type: String, default: "" },
   hasLoginError: { type: Boolean, default: false },
+  storeName: { type: String, default: "Pharmacy" },
 });
+
+// The brand mark is the store name's first letter (T-030).
+// Spread, not [0], so a name starting with an emoji keeps the whole character.
+const storeInitial = computed(() => ([...props.storeName.trim()][0] || "P").toUpperCase());
 
 const showPassword = ref(false);
 const isDark = ref(false);
@@ -72,8 +77,8 @@ onMounted(() => {
         <div class="absolute -bottom-44 -left-32 h-[28rem] w-[28rem] rounded-full border border-white"></div>
       </div>
       <div class="relative inline-flex w-fit items-center gap-3 text-white">
-        <span class="grid h-10 w-10 place-items-center border border-white/35 text-sm font-semibold tracking-wide">P</span>
-        <span><span class="block text-base font-semibold tracking-tight">Primocrest</span><span class="mt-0.5 block text-xs text-emerald-100/75">PHARMACY</span></span>
+        <span class="grid h-10 w-10 shrink-0 place-items-center border border-white/35 text-sm font-semibold tracking-wide" aria-hidden="true">{{ storeInitial }}</span>
+        <span class="block text-base font-semibold tracking-tight">{{ storeName }}</span>
       </div>
       <section class="relative max-w-lg py-16">
         <p class="mb-5 text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200">Pharmacy operations</p>
@@ -86,8 +91,8 @@ onMounted(() => {
     <section class="flex min-h-screen min-h-[100dvh] flex-col bg-neutral-50 px-5 py-6 dark:bg-neutral-950 sm:px-8 sm:py-8 lg:px-12">
       <header class="flex items-center justify-between">
         <div class="inline-flex items-center gap-3 text-neutral-900 dark:text-neutral-100 lg:invisible">
-          <span class="grid h-9 w-9 place-items-center border border-neutral-300 text-sm font-semibold dark:border-neutral-700">P</span>
-          <span><span class="block text-sm font-semibold tracking-tight">Primocrest</span><span class="block text-[10px] tracking-wide text-neutral-500 dark:text-neutral-400">PHARMACY</span></span>
+          <span class="grid h-9 w-9 shrink-0 place-items-center border border-neutral-300 text-sm font-semibold dark:border-neutral-700" aria-hidden="true">{{ storeInitial }}</span>
+          <span class="block text-sm font-semibold tracking-tight">{{ storeName }}</span>
         </div>
         <button type="button" :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'" :aria-pressed="isDark" class="inline-flex min-h-10 items-center gap-2 rounded-sm border border-neutral-300 px-3 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900" @click="applyTheme(!isDark)">
           <Sun v-if="isDark" :size="16" aria-hidden="true" /><Moon v-else :size="16" aria-hidden="true" />
@@ -126,7 +131,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <footer class="text-center text-xs text-neutral-500 dark:text-neutral-500 lg:text-left">Primocrest Pharmacy · Authorized staff only</footer>
+      <footer class="text-center text-xs text-neutral-500 dark:text-neutral-500 lg:text-left">{{ storeName }} · Authorized staff only</footer>
     </section>
   </main>
 </template>

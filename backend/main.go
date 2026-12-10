@@ -132,6 +132,10 @@ func run(settingsFiles []string) int {
 		log.Fatal(err)
 	}
 
+	// The pharmacy's name and receipt details (T-030), read by every page from memory.
+	storeSettings := service.NewStoreSettingsService(store)
+	storeSettings.Get(context.Background()) // read once now, so the first pages have the name
+
 	r := router.InitRouter()
 	r.HandleFunc("GET /csrf-token", middleware.CSRFTokenHandler)
 	staticHandler := http.FileServer(http.FS(subFS))
@@ -212,7 +216,7 @@ func run(settingsFiles []string) int {
 	backupService.Start(context.Background())
 
 	adminService := service.NewAdminService(store, accessService)
-	adminRouter := router.InitAdminRouter(adminService, backupService, tmpl)
+	adminRouter := router.InitAdminRouter(adminService, backupService, storeSettings, tmpl)
 	r.Handle("/admin/", auth(
 		middleware.RequirePermissions(
 			constant.RequireAllPermissions, constant.AdminAccessPermissionKey,
@@ -223,7 +227,7 @@ func run(settingsFiles []string) int {
 
 	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
-			httperror.NotFound("Page Not Found", nil).Render(w, tmpl)
+			httperror.NotFound("Page Not Found", nil).Render(w, r, tmpl)
 			return
 		}
 		http.Redirect(w, r, "/app/", http.StatusSeeOther)
@@ -232,6 +236,8 @@ func run(settingsFiles []string) int {
 	middlewareStack := middleware.CreateStack(
 		middleware.CSRFMiddleware,
 		middleware.Logging,
+		// After Logging, so the occasional read of the settings shows in a request's time.
+		middleware.StoreSettings(storeSettings.Get),
 	)
 
 	// /ws skips the stack (Logging's writer cannot hijack the upgrade) but still needs a session.

@@ -11,7 +11,7 @@
           <div class="sticky top-0 bg-background border-b px-6 py-4 flex items-center justify-between z-10">
             <div>
               <h2 class="text-lg font-semibold">Administration</h2>
-              <p class="text-sm text-muted-foreground">Manage permissions, roles, users, categories and backups</p>
+              <p class="text-sm text-muted-foreground">Manage permissions, roles, users, categories, store details and backups</p>
             </div>
             <Button variant="ghost" size="icon" @click="$emit('close')">
               <X :size="18" />
@@ -47,6 +47,7 @@
               <RolesViewer v-else-if="currentModule === 'roles'" />
               <UsersManager v-else-if="currentModule === 'users'" />
               <CategoriesManager v-else-if="currentModule === 'categories'" />
+              <StoreSettingsManager v-else-if="currentModule === 'store'" />
               <BackupsManager v-else-if="currentModule === 'backups'" />
             </div>
           </div>
@@ -58,7 +59,7 @@
 
 <script setup>
 import { ref, watch } from "vue";
-import { X, ArrowLeft, Shield, Users, UserCog, Tags, DatabaseBackup } from "lucide-vue-next";
+import { X, ArrowLeft, Shield, Users, UserCog, Tags, Store, DatabaseBackup } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import PermissionsManager from "./admin/PermissionsManager.vue";
@@ -66,6 +67,7 @@ import RolesViewer from "./admin/RolesViewer.vue";
 import UsersManager from "./admin/UsersManager.vue";
 import CategoriesManager from "./admin/CategoriesManager.vue";
 import BackupsManager from "./admin/BackupsManager.vue";
+import StoreSettingsManager from "./admin/StoreSettingsManager.vue";
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -89,6 +91,7 @@ const modules = [
   { name: "Roles", description: "View roles and their permission assignments", icon: Users, path: "roles" },
   { name: "Users", description: "Manage users, change roles, reset passwords", icon: UserCog, path: "users" },
   { name: "Categories", description: "Manage product categories", icon: Tags, path: "categories" },
+  { name: "Store", description: "The pharmacy's name, address and phone, and the receipt footer", icon: Store, path: "store" },
   { name: "Backups", description: "Daily database backups, the copy, and Back up now", icon: DatabaseBackup, path: "backups" },
 ];
 </script>

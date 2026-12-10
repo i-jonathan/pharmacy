@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f7f9f7" />
     <title>
       {{if eq .Code 404}}Page not found{{else if eq .Code 403}}Access denied{{else if eq .Code 401}}Sign in required{{else if eq .Code 500}}Something went wrong{{else}}Request error{{end}}
-      | Primocrest Pharmacy
+      | {{.StoreName}}
     </title>
     <link href="/static/css/tailwind.css" rel="stylesheet" />
     <style>
@@ -30,7 +30,7 @@
               <path d="M9 12h6M12 9v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
             </svg>
           </span>
-          <span class="text-sm font-semibold tracking-tight text-neutral-800 dark:text-neutral-100">Primocrest <span class="font-normal text-neutral-500 dark:text-neutral-400">Pharmacy</span></span>
+          <span class="text-sm font-semibold tracking-tight text-neutral-800 dark:text-neutral-100">{{.StoreName}}</span>
         </a>
 
         <section aria-labelledby="error-title" class="overflow-hidden rounded-3xl border border-neutral-200/80 bg-white/90 shadow-[0_24px_80px_-40px_rgba(15,23,42,0.25)] backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/90">
@@ -77,7 +77,7 @@
             </div>
           </div>
           <div class="flex flex-col gap-1 border-t border-neutral-100 bg-neutral-50/80 px-7 py-4 text-xs text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/50 dark:text-neutral-400 sm:flex-row sm:items-center sm:justify-between sm:px-12">
-            <span>Primocrest Pharmacy</span>
+            <span>{{.StoreName}}</span>
             <span>Need help? Contact your administrator.</span>
           </div>
         </section>

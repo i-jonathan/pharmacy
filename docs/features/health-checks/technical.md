@@ -27,7 +27,7 @@ flowchart LR
 | Layer | Location |
 |---|---|
 | Screens | `frontend/src/next/views/HealthChecks.vue` (recording); `components/customers/HealthReadings.vue` (history, reprint, correction), mounted by `views/Customers.vue` in the panel's **Health readings** tab; `components/pos/CustomerPicker.vue` (`for-what="reading"`); `components/ReasonPicker.vue` |
-| Shared front-end code | `lib/healthReadings.js` (`readingsFrom` checks, `describeGlucose`, `glucoseText`); `lib/healthSlip.js` (`buildHealthSlipHtml`, `printHealthSlip`, `slipFromSaved`, `GLUCOSE_CONTEXTS`); printing through `lib/receipt.js` `printReceiptHtml` |
+| Shared front-end code | `lib/healthReadings.js` (`readingsFrom` checks, `describeGlucose`, `glucoseText`); `lib/healthSlip.js` (`buildHealthSlipHtml`, `printHealthSlip`, `slipFromSaved`, `GLUCOSE_CONTEXTS`); printing through `lib/receipt.js` `printReceiptHtml`, and the slip's header (store name, address, phone) from `storeHeaderHtml` ([Store settings](../store-settings/technical.md)) |
 | Entry points | `components/Sidebar.vue` (Sales section, shown with `healthcheck:record`); `router.js` route `/health-checks` |
 | Routes | `backend/adapter/http/router/health_checks.go` `InitHealthCheckRouter`, mounted at `/health-checks/` in `main.go` behind `middleware.Auth` (which puts the permissions in the request context) |
 | Controller | `backend/adapter/http/controller/health_checks.go` |

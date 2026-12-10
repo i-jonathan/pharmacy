@@ -35,5 +35,15 @@
     "backend/service/purchase_order*.go",
     "backend/repository/purchase_orders.go",
     "backend/db/migrations/*purchase_order*"
+  ],
+  "store-settings": [
+    "frontend/src/next/components/admin/StoreSettingsManager.vue",
+    "frontend/src/next/composables/useStoreSettings.js",
+    "backend/service/store_settings*.go",
+    "backend/repository/store_settings.go",
+    "backend/adapter/http/controller/store_settings.go",
+    "backend/adapter/http/middleware/store_settings.go",
+    "backend/internal/types/store_settings.go",
+    "backend/db/migrations/*store_settings*"
   ]
 }
