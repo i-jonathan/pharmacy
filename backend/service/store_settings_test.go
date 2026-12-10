@@ -1,0 +1,284 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"pharmacy/httperror"
+	"pharmacy/internal/types"
+	"pharmacy/repository"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jmoiron/sqlx"
+)
+
+// fakeStoreRepo holds the one settings row in memory.
+type fakeStoreRepo struct {
+	repository.PharmacyRepository
+
+	row     types.StoreSettings
+	reads   int
+	readErr error
+	saved   []types.StoreSettings
+	audit   []types.AuditEntry
+}
+
+func (r *fakeStoreRepo) BeginTx(context.Context) (*sqlx.Tx, error) { return nil, nil }
+func (r *fakeStoreRepo) RollbackTx(*sqlx.Tx)                       {}
+func (r *fakeStoreRepo) CommitTx(*sqlx.Tx) error                   { return nil }
+
+func (r *fakeStoreRepo) InsertAuditLogTx(_ context.Context, _ *sqlx.Tx, e types.AuditEntry) error {
+	r.audit = append(r.audit, e)
+	return nil
+}
+
+func (r *fakeStoreRepo) FetchStoreSettings(context.Context) (types.StoreSettings, error) {
+	r.reads++
+	if r.readErr != nil {
+		return types.StoreSettings{}, r.readErr
+	}
+	return r.row, nil
+}
+
+func (r *fakeStoreRepo) FetchStoreSettingsForUpdateTx(
+	context.Context, *sqlx.Tx,
+) (types.StoreSettings, error) {
+	return r.row, nil
+}
+
+func (r *fakeStoreRepo) UpdateStoreSettingsTx(
+	_ context.Context, _ *sqlx.Tx, s types.StoreSettings, _ int,
+) (types.StoreSettings, error) {
+	s.Version = r.row.Version + 1
+	r.row = s
+	r.saved = append(r.saved, s)
+	return s, nil
+}
+
+func newFakeStore() *fakeStoreRepo {
+	return &fakeStoreRepo{row: types.StoreSettings{
+		Name: "Primocrest Pharmacy", ReceiptFooter: "Thank you", Version: 1,
+	}}
+}
+
+func validStoreRequest() types.StoreSettingsRequest {
+	return types.StoreSettingsRequest{
+		Name: "Ada Pharmacy", Address: "12 Allen Avenue\nIkeja, Lagos", Phone: "0803 123 4567",
+		ReceiptFooter: "Thank you", Version: 1,
+	}
+}
+
+func requireCode(t *testing.T, err error, status int, code string) {
+	t.Helper()
+	var httperr *httperror.HTTPError
+	if !errors.As(err, &httperr) || httperr.Code != status || httperr.Reason != code {
+		t.Fatalf("expected %d %q, got %v", status, code, err)
+	}
+}
+
+func TestStoreSettingsUpdateSavesTrimmedAndAudits(t *testing.T) {
+	repo := newFakeStore()
+	svc := NewStoreSettingsService(repo)
+	req := validStoreRequest()
+	req.Name = "  Ada Pharmacy  "
+	req.Address = "12 Allen Avenue\r\nIkeja, Lagos\n"
+
+	saved, err := svc.Update(context.Background(), 7, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Name != "Ada Pharmacy" || saved.Address != "12 Allen Avenue\nIkeja, Lagos" {
+		t.Fatalf("not trimmed: %+v", saved)
+	}
+	if saved.Version != 2 {
+		t.Fatalf("version %d", saved.Version)
+	}
+	if len(repo.audit) != 1 {
+		t.Fatalf("audit entries: %d", len(repo.audit))
+	}
+	e := repo.audit[0]
+	if e.ActorID != 7 || e.EntityType != "store_settings" || e.Action != "updated" {
+		t.Fatalf("audit %+v", e)
+	}
+	var details map[string]map[string]string
+	if err := json.Unmarshal(e.Details, &details); err != nil {
+		t.Fatal(err)
+	}
+	if details["name"]["from"] != "Primocrest Pharmacy" || details["name"]["to"] != "Ada Pharmacy" {
+		t.Fatalf("details %s", e.Details)
+	}
+	if _, ok := details["receipt_footer"]; ok {
+		t.Fatalf("unchanged field audited: %s", e.Details)
+	}
+}
+
+func TestStoreSettingsUpdateRefusesBadInput(t *testing.T) {
+	long := strings.Repeat("a", 81)
+	cases := map[string]func(*types.StoreSettingsRequest){
+		"empty name":        func(r *types.StoreSettingsRequest) { r.Name = "   " },
+		"long name":         func(r *types.StoreSettingsRequest) { r.Name = long },
+		"name line break":   func(r *types.StoreSettingsRequest) { r.Name = "Ada\nPharmacy" },
+		"long address":      func(r *types.StoreSettingsRequest) { r.Address = strings.Repeat("a", 201) },
+		"four line address": func(r *types.StoreSettingsRequest) { r.Address = "a\nb\n\nc\nd" },
+		"long phone":        func(r *types.StoreSettingsRequest) { r.Phone = strings.Repeat("1", 41) },
+		"phone line break":  func(r *types.StoreSettingsRequest) { r.Phone = "0803\n0804" },
+		"long footer":       func(r *types.StoreSettingsRequest) { r.ReceiptFooter = strings.Repeat("a", 201) },
+		"control char":      func(r *types.StoreSettingsRequest) { r.ReceiptFooter = "Thanks\x07" },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := newFakeStore()
+			req := validStoreRequest()
+			change(&req)
+			_, err := NewStoreSettingsService(repo).Update(context.Background(), 7, req)
+			requireCode(t, err, http.StatusBadRequest, "")
+			if len(repo.saved) != 0 {
+				t.Fatal("saved bad input")
+			}
+		})
+	}
+}
+
+func TestStoreSettingsBlankLinesAndTabsAreTidiedNotRefused(t *testing.T) {
+	repo := newFakeStore()
+	req := validStoreRequest()
+	req.Address = "Line 1\n\n  Line 2\r\rLine 3\n"
+	req.Phone = "0803\t123 4567"
+	saved, err := NewStoreSettingsService(repo).Update(context.Background(), 7, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Address != "Line 1\nLine 2\nLine 3" || saved.Phone != "0803 123 4567" {
+		t.Fatalf("saved %q / %q", saved.Address, saved.Phone)
+	}
+}
+
+func TestStoreSettingsLengthCountsCharactersNotBytes(t *testing.T) {
+	repo := newFakeStore()
+	req := validStoreRequest()
+	req.Name = strings.Repeat("é", 80)
+	if _, err := NewStoreSettingsService(repo).Update(context.Background(), 7, req); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStoreSettingsUpdateRefusesStaleVersion(t *testing.T) {
+	repo := newFakeStore()
+	repo.row.Version = 3
+	_, err := NewStoreSettingsService(repo).Update(context.Background(), 7, validStoreRequest())
+	requireCode(t, err, http.StatusConflict, "changed")
+	if len(repo.saved) != 0 || len(repo.audit) != 0 {
+		t.Fatal("stale edit written")
+	}
+}
+
+func TestStoreSettingsNoChangeWritesNothing(t *testing.T) {
+	repo := newFakeStore()
+	req := types.StoreSettingsRequest{
+		Name: "Primocrest Pharmacy", ReceiptFooter: "Thank you ", Version: 1,
+	}
+	saved, err := NewStoreSettingsService(repo).Update(context.Background(), 7, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.saved) != 0 || len(repo.audit) != 0 || saved.Version != 1 {
+		t.Fatalf("no-change edit wrote: %+v", saved)
+	}
+}
+
+func TestStoreSettingsGetIsCachedAndRefreshedBySave(t *testing.T) {
+	repo := newFakeStore()
+	svc := NewStoreSettingsService(repo)
+	ctx := context.Background()
+	if got := svc.Get(ctx).Name; got != "Primocrest Pharmacy" {
+		t.Fatalf("got %q", got)
+	}
+	svc.Get(ctx)
+	if repo.reads != 1 {
+		t.Fatalf("reads %d, want 1", repo.reads)
+	}
+	if _, err := svc.Update(ctx, 7, validStoreRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.Get(ctx).Name; got != "Ada Pharmacy" {
+		t.Fatalf("after save got %q", got)
+	}
+	if repo.reads != 1 {
+		t.Fatalf("save should refresh the copy without a read, reads %d", repo.reads)
+	}
+}
+
+func TestStoreSettingsGetReadsAgainAfterTTL(t *testing.T) {
+	repo := newFakeStore()
+	svc := NewStoreSettingsService(repo).(*storeSettingsService)
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	svc.Get(context.Background())
+	now = now.Add(storeSettingsTTL + time.Second)
+	svc.Get(context.Background())
+	if repo.reads != 2 {
+		t.Fatalf("reads %d, want 2", repo.reads)
+	}
+}
+
+func TestStoreSettingsGetKeepsLastCopyOrDefaultOnReadError(t *testing.T) {
+	repo := newFakeStore()
+	repo.readErr = errors.New("db down")
+	svc := NewStoreSettingsService(repo).(*storeSettingsService)
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+
+	got := svc.Get(context.Background())
+	if got.Name != types.DefaultStoreName || got.ReceiptFooter != types.DefaultReceiptFooter {
+		t.Fatalf("no copy yet: got %+v", got)
+	}
+	// A failed read isn't tried again on every request.
+	svc.Get(context.Background())
+	if repo.reads != 1 {
+		t.Fatalf("reads %d right after a failure, want 1", repo.reads)
+	}
+
+	repo.readErr = nil
+	now = now.Add(storeSettingsRetry + time.Second)
+	if got := svc.Get(context.Background()).Name; got != "Primocrest Pharmacy" {
+		t.Fatalf("after the retry wait got %q", got)
+	}
+	repo.readErr = errors.New("db down")
+	now = now.Add(storeSettingsTTL + time.Second)
+	if got := svc.Get(context.Background()).Name; got != "Primocrest Pharmacy" {
+		t.Fatalf("last copy: got %q", got)
+	}
+}
+
+// A read that started before a save and finished after it doesn't bring the old details back.
+func TestStoreSettingsOlderReadDoesNotReplaceASave(t *testing.T) {
+	repo := newFakeStore()
+	svc := NewStoreSettingsService(repo).(*storeSettingsService)
+	if _, err := svc.Update(context.Background(), 7, validStoreRequest()); err != nil {
+		t.Fatal(err)
+	}
+	svc.remember(types.StoreSettings{Name: "Primocrest Pharmacy", Version: 1})
+	if got := svc.Get(context.Background()).Name; got != "Ada Pharmacy" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// While one request reads the row, the others are served the copy instead of waiting.
+func TestStoreSettingsServesTheCopyWhileReading(t *testing.T) {
+	repo := newFakeStore()
+	svc := NewStoreSettingsService(repo).(*storeSettingsService)
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	svc.Get(context.Background())
+	now = now.Add(storeSettingsTTL + time.Second)
+	svc.reading = true
+	if got := svc.Get(context.Background()).Name; got != "Primocrest Pharmacy" {
+		t.Fatalf("got %q", got)
+	}
+	if repo.reads != 1 {
+		t.Fatalf("reads %d, want 1", repo.reads)
+	}
+}

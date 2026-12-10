@@ -110,7 +110,7 @@ func InitInventoryRouter(svc service.InventoryService, tmpl *template.Template) 
 	)
 
 	inventoryMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		httperror.NotFound("Inventory Page Not Found", nil).Render(w, tmpl)
+		httperror.NotFound("Inventory Page Not Found", nil).Render(w, r, tmpl)
 	})
 
 	return http.StripPrefix("/inventory", inventoryMux)

@@ -132,6 +132,9 @@ func run(settingsFiles []string) int {
 		log.Fatal(err)
 	}
 
+	// The pharmacy's name and receipt details (T-030), read by every page from memory.
+	storeSettings := service.NewStoreSettingsService(store)
+
 	r := router.InitRouter()
 	r.HandleFunc("GET /csrf-token", middleware.CSRFTokenHandler)
 	staticHandler := http.FileServer(http.FS(subFS))
@@ -212,7 +215,7 @@ func run(settingsFiles []string) int {
 	backupService.Start(context.Background())
 
 	adminService := service.NewAdminService(store, accessService)
-	adminRouter := router.InitAdminRouter(adminService, backupService, tmpl)
+	adminRouter := router.InitAdminRouter(adminService, backupService, storeSettings, tmpl)
 	r.Handle("/admin/", auth(
 		middleware.RequirePermissions(
 			constant.RequireAllPermissions, constant.AdminAccessPermissionKey,
@@ -223,13 +226,14 @@ func run(settingsFiles []string) int {
 
 	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
-			httperror.NotFound("Page Not Found", nil).Render(w, tmpl)
+			httperror.NotFound("Page Not Found", nil).Render(w, r, tmpl)
 			return
 		}
 		http.Redirect(w, r, "/app/", http.StatusSeeOther)
 	})
 
 	middlewareStack := middleware.CreateStack(
+		middleware.StoreSettings(storeSettings.Get),
 		middleware.CSRFMiddleware,
 		middleware.Logging,
 	)

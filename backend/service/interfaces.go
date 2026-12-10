@@ -174,3 +174,16 @@ type BackupService interface {
 	// RunNow makes a backup at an admin's request, audited under userID.
 	RunNow(ctx context.Context, userID int) (types.BackupRun, error)
 }
+
+// StoreSettingsService serves the pharmacy's own details (T-030).
+type StoreSettingsService interface {
+	// Get is for page loads: it never fails (last copy read, else the default name).
+	Get(ctx context.Context) types.StoreSettings
+	// Load is for the edit form: a fresh read, failing when the database does.
+	Load(ctx context.Context) (types.StoreSettings, error)
+	Update(
+		ctx context.Context,
+		userID int,
+		req types.StoreSettingsRequest,
+	) (types.StoreSettings, error)
+}

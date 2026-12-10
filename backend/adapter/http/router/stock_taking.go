@@ -38,7 +38,7 @@ func InitStockTakingRouter(
 	)
 
 	stockTakingMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		httperror.NotFound("Stock Taking Page Not Found", nil).Render(w, tmpl)
+		httperror.NotFound("Stock Taking Page Not Found", nil).Render(w, r, tmpl)
 	})
 
 	return http.StripPrefix("/stock-taking", stockTakingMux)

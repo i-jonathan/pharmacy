@@ -36,7 +36,7 @@ func InitCustomerRouter(svc service.CustomerService, tmpl *template.Template) ht
 	)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		httperror.NotFound("Customer Page Not Found", nil).Render(w, tmpl)
+		httperror.NotFound("Customer Page Not Found", nil).Render(w, r, tmpl)
 	})
 	return http.StripPrefix("/customers", mux)
 }

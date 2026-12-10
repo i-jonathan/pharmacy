@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{{.Title}} | Primocrest Pharmacy</title>
+    <title>{{if .Title}}{{.Title}} | {{end}}{{.Store.Name}}</title>
     <link href="/static/css/tailwind.css" rel="stylesheet" />
     <style>
         html {
@@ -19,6 +19,7 @@
     <script>
         window.__PERMISSIONS__ = {{ toJSON .Permissions }};
         window.__USER__ = {{ toJSON .User }};
+        window.__STORE__ = {{ toJSON .Store }};
         window.__CSRF_TOKEN__ = {{ printf "%q" .CSRFToken }};
     </script>
     <script src="/static/js/theme.js"></script>

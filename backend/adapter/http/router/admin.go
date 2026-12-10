@@ -9,7 +9,8 @@ import (
 )
 
 func InitAdminRouter(
-	svc service.AdminService, backups service.BackupService, tmpl *template.Template,
+	svc service.AdminService, backups service.BackupService, store service.StoreSettingsService,
+	tmpl *template.Template,
 ) http.Handler {
 	ctrl := controller.NewAdminController(svc)
 
@@ -36,6 +37,12 @@ func InitAdminRouter(
 	mux.HandleFunc("PUT /api/categories/{id}", ctrl.UpdateCategory)
 	mux.HandleFunc("DELETE /api/categories/{id}", ctrl.DeleteCategory)
 
+	if store != nil {
+		storeCtrl := controller.NewStoreSettingsController(store)
+		mux.HandleFunc("GET /api/store-settings", storeCtrl.Get)
+		mux.HandleFunc("PUT /api/store-settings", storeCtrl.Update)
+	}
+
 	if backups != nil {
 		backupCtrl := controller.NewBackupController(backups)
 		mux.HandleFunc("GET /api/backups", backupCtrl.Status)
@@ -44,7 +51,7 @@ func InitAdminRouter(
 	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		httperror.NotFound("Admin Page Not Found", nil).Render(w, tmpl)
+		httperror.NotFound("Admin Page Not Found", nil).Render(w, r, tmpl)
 	})
 
 	return http.StripPrefix("/admin", mux)
