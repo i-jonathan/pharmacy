@@ -259,7 +259,7 @@ export function usePos() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (!resp.ok) throw new Error("Failed to hold sale");
+    if (!resp.ok) throw new Error((await readError(resp, "Failed to hold sale")).message);
     clearCart();
     return resp.json();
   }

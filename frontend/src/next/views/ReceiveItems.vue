@@ -897,7 +897,7 @@ async function holdReceipt() {
   try {
     const p = { reference: heldReference.value, payload: { supplier: supplier.value.trim(), purchase_order_id: purchaseOrder.value?.id || 0, prefilled: prefilled.value, products: items.value.map(i => ({ id: i.id, purchase_order_item_id: i.purchase_order_item_id || 0, name: i.name, manufacturer: i.manufacturer, barcode: i.barcode, cost_price: i.cost_price, selling_price: i.selling_price, quantity: i.quantity, expiry: i.expiry || null, price_options_changes: (i._priceOptions || []).map(po => ({ id: po.id, name: po.name, selling_price: po.price, quantity_per_unit: po.qty || 1 })) })) } };
     const r = await csrfFetch(`${API}/inventory/receive-items/hold`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) });
-    if (!r.ok) throw new Error("Failed to hold");
+    if (!r.ok) throw new Error((await readError(r, "Failed to hold")).message);
     view.value = VIEW_DASHBOARD; showToast("Receipt saved as draft"); fetchDashboard();
   } catch (e) { showToast(e.message || "Failed to hold", "error"); }
   finally { submitting.value = false; }
