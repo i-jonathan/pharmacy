@@ -195,7 +195,7 @@ a minute.
 ## Known gaps
 
 - Sign-out removes the cookie from the browser, but a copy of it keeps working until 03:00
-  (T-023). Sign-out is a plain link, so another site can sign a user out (T-153). Sign-in has no rate limit yet (T-150), and there are no security headers (T-151).
+  (T-023). Sign-out is a plain link, so another site can sign a user out (T-153). Sign-in has no rate limit yet (T-150).
 
 ## Sources
 

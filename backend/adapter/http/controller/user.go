@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"log"
 	"net/http"
@@ -60,14 +61,20 @@ func (c *userController) GetLoginPage(w http.ResponseWriter, r *http.Request) {
 func (c *userController) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	var u model.User
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&u); err != nil {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody)).Decode(&u)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		tooLargeError(err).JSONRespond(w)
+		return
+	}
+	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid login request."})
 		return
 	}
 
 	// actually authenticate user
-	err := c.service.AuthenticateUser(r.Context(), &u)
+	err = c.service.AuthenticateUser(r.Context(), &u)
 	if err != nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid username or password."})

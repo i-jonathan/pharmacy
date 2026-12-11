@@ -10,6 +10,11 @@ import (
 	"pharmacy/service"
 )
 
+// OwnBodyLimitPaths are the full paths whose handlers take a body larger than
+// middleware.MaxRequestBody and cap it themselves: the product import upload (T-031, 5 MB). The
+// request stack leaves these out of its 1 MB cap, so keep the list in step with the routes.
+var OwnBodyLimitPaths = []string{"/inventory/import", "/inventory/import/preview"}
+
 func InitInventoryRouter(svc service.InventoryService, tmpl *template.Template) http.Handler {
 	inventoryController := controller.NewInventoryController(svc)
 	inventoryMux := http.NewServeMux()
@@ -108,6 +113,17 @@ func InitInventoryRouter(svc service.InventoryService, tmpl *template.Template) 
 			http.HandlerFunc(inventoryController.UpdateProduct),
 		),
 	)
+
+	// Bulk product import (T-031): the same key as editing a product.
+	mayEditInventory := middleware.RequirePermissions(
+		constant.RequireAllPermissions, constant.EditInventoryPermissionKey,
+	)
+	inventoryMux.Handle(http.MethodGet+" /import/template.csv",
+		mayEditInventory(http.HandlerFunc(inventoryController.ImportTemplate)))
+	inventoryMux.Handle(http.MethodPost+" /import/preview",
+		mayEditInventory(http.HandlerFunc(inventoryController.PreviewImport)))
+	inventoryMux.Handle(http.MethodPost+" /import",
+		mayEditInventory(http.HandlerFunc(inventoryController.ImportProducts)))
 
 	inventoryMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		httperror.NotFound("Inventory Page Not Found", nil).Render(w, r, tmpl)

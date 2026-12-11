@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"pharmacy/adapter/http/helper"
@@ -56,8 +55,7 @@ func (c *stockTakingController) CreateStockTaking(w http.ResponseWriter, r *http
 	}
 
 	var req types.CreateStockTakingRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &req) {
 		return
 	}
 
@@ -192,8 +190,7 @@ func (c *stockTakingController) UpdateStockTakingItemCount(w http.ResponseWriter
 	}
 
 	var data types.StockTakingItemCount
-	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &data) {
 		return
 	}
 

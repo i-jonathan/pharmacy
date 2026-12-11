@@ -1,9 +1,17 @@
 <template>
   <div class="p-6">
     <!-- Header -->
-    <div class="mb-6">
-      <h1 class="text-2xl font-bold text-foreground">Products</h1>
-      <p class="text-sm text-muted-foreground mt-1">Manage your pharmacy inventory items</p>
+    <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-bold text-foreground">Products</h1>
+        <p class="text-sm text-muted-foreground mt-1">Manage your pharmacy inventory items</p>
+      </div>
+      <Button v-if="canEditInventory" variant="outline" as-child>
+        <RouterLink to="/products/import">
+          <Upload :size="14" class="mr-2" />
+          Import products
+        </RouterLink>
+      </Button>
     </div>
 
     <!-- Toolbar -->
@@ -318,10 +326,10 @@
 
 <script setup>
 import { ref, computed, watch, onMounted } from "vue";
-import { Search, RotateCw, AlertCircle, Package, ChevronLeft, ChevronRight, X, Pencil, Check, Plus } from "lucide-vue-next";
+import { Search, RotateCw, AlertCircle, Package, ChevronLeft, ChevronRight, X, Pencil, Check, Plus, Upload } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { csrfFetch } from "../lib/csrf.js";
-import { useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { useStockFlags } from "../composables/useStockFlags.js";
 import { readError } from "../lib/api.js";
 import { usePermissions } from "../composables/usePermissions.js";

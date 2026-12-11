@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
 	"net/http"
 	"pharmacy/adapter/http/helper"
 	"pharmacy/httperror"
@@ -36,8 +35,7 @@ func (c *storeSettingsController) Update(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req types.StoreSettingsRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &req) {
 		return
 	}
 	settings, err := c.settings.Update(r.Context(), userID, req)
