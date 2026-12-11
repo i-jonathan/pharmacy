@@ -50,7 +50,7 @@ In the sidebar, open **Inventory**, then **Products**, and press **Import produc
 
 - A file can be up to 5 MB and 5,000 products. Split a bigger list into several files.
 - Column names can be in any order and any case ("Cost Price" works for cost_price). Columns the app doesn't use are listed and ignored.
-- Prices are in naira and may be written with ₦, NGN or commas between thousands, for example ₦1,250.50. A CSV saved with semicolons between columns uses a comma before the kobo (1250,50), as Excel writes it there. A comma that could mean either, such as 250,5 in an ordinary CSV, is a problem to fix.
+- Prices are in naira and may be written with ₦, NGN or commas between thousands, for example ₦1,250.50. A CSV saved with semicolons between columns may use a comma before the kobo (1250,50), as Excel writes it there. A number whose comma or point could mean kobo or thousands, such as 250,5 in an ordinary CSV or 1,250 in a semicolon one, is a problem to fix, never a guess. The same goes for quantities.
 - Quantities and the reorder level are whole numbers from 0 to 1,000,000. An option holds at least 1 unit.
 - An expiry date can't be in the past. It's only read when the row has an opening quantity.
 - A product whose barcode or name (ignoring capitals and extra spaces) is already in the shop is skipped and never changed. To change prices of existing products, edit them on **Products**.
@@ -64,7 +64,7 @@ In the sidebar, open **Inventory**, then **Products**, and press **Import produc
 |---|---|---|
 | "Required." under a column | A required cell is empty. | Fill it in. |
 | "Not an amount in naira." | A price has letters or other characters. | Type the price as a number, for example 1250.50. |
-| "Not an amount in naira. Write kobo after a point, e.g. 1250.50." | A comma in the price could mean kobo or thousands. | Write it with a point for kobo, for example 250.50. |
+| "Unclear number: write it without thousands separators, with a point before any decimals, e.g. 1250.50." | A comma or point in the number could mean kobo or thousands. | Write it plainly, for example 1250.50 or 1000. |
 | "The file couldn't be sent. If you changed it since choosing it, choose it again; …" | You saved the file again after choosing it. | Press **Choose the fixed file** and pick it again. |
 | "Not a date. Use YYYY-MM-DD, e.g. 2027-06-30." | The expiry isn't a date the app understands. | Use 2027-06-30 or 30/06/2027. |
 | "This date has passed." | The expiry date is in the past. | Correct it, or leave the stock out. |

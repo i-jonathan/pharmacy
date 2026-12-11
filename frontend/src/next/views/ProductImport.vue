@@ -204,9 +204,14 @@ function rowDetails(row) {
 
 // A browser won't send a file that changed on disk since it was picked, so after fixing the file
 // it has to be picked again. Clearing the box first makes picking the same name count as a change.
+// The old pick is dropped first, so cancelling the picker leaves an empty page, not a report
+// with an Import button for a file that can no longer be sent.
 function chooseAgain() {
   if (!fileInput.value) return;
   fileInput.value.value = "";
+  file.value = null;
+  report.value = null;
+  notice.value = null;
   fileInput.value.click();
 }
 
@@ -232,15 +237,20 @@ async function check() {
   checking.value = true;
   notice.value = null;
   try {
-    const res = await csrfFetch("/inventory/import/preview", { method: "POST", body: formWith() });
+    let res;
+    try {
+      res = await csrfFetch("/inventory/import/preview", { method: "POST", body: formWith() });
+    } catch {
+      notice.value = { error: true, text: CHANGED_FILE };
+      return;
+    }
     if (!res.ok) {
       report.value = null;
       notice.value = { error: true, text: (await readError(res, "The file couldn't be checked.")).message };
       return;
     }
-    report.value = await res.json();
-  } catch {
-    notice.value = { error: true, text: CHANGED_FILE };
+    report.value = await res.json().catch(() => null);
+    if (!report.value) notice.value = { error: true, text: "The server's answer couldn't be read. Try again." };
   } finally {
     checking.value = false;
   }

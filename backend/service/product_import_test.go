@@ -70,20 +70,41 @@ func TestImportPriceFormats(t *testing.T) {
 	}{
 		{"1250", false, 125000}, {"1,250.50", false, 125050}, {"₦14,000", false, 1400000},
 		{"NGN 1 250.5", false, 125050}, {"1250,50", true, 125050}, {"1.250,5", true, 125050},
-		{"400", true, 40000},
+		{"400", true, 40000}, {"12.50", true, 1250}, {"1,250.50", true, 125050},
 	} {
 		kobo, msg := importPrice(c.text, "Price", c.decimalComma)
 		if msg != "" || kobo != c.kobo {
 			t.Errorf("%q (comma %v): got %d %q, want %d", c.text, c.decimalComma, kobo, msg, c.kobo)
 		}
 	}
-	// A comma that could be kobo or thousands is refused, never guessed.
+	// A separator that could mean kobo or thousands is refused, never guessed.
 	for _, c := range []struct {
 		text         string
 		decimalComma bool
-	}{{"250,5", false}, {"1,25", false}, {"12,50.00", false}, {"1.250,50.1", true}} {
-		if _, msg := importPrice(c.text, "Price", c.decimalComma); msg == "" {
-			t.Errorf("%q (comma %v): accepted", c.text, c.decimalComma)
+	}{
+		{"250,5", false}, {"1,25", false}, {"12,50.00", false}, {"1.250,50.1", true},
+		{"1,250", true}, {"₦14,000", true}, {"1.250", true},
+	} {
+		if _, msg := importPrice(c.text, "Price", c.decimalComma); msg != unclearNumber {
+			t.Errorf("%q (comma %v): got %q", c.text, c.decimalComma, msg)
+		}
+	}
+}
+
+func TestImportWholeNumberSeparators(t *testing.T) {
+	for _, c := range []struct {
+		text         string
+		decimalComma bool
+		want         int
+		msg          string
+	}{
+		{"1,000", false, 1000, ""}, {"1,5", false, 0, unclearNumber},
+		{"1.000", true, 0, unclearNumber}, {"2,5", true, 0, "Must be a whole number."},
+		{"12", true, 12, ""}, {"1.000,0", true, 1000, ""},
+	} {
+		got, msg := importWholeNumber(c.text, 0, c.decimalComma)
+		if got != c.want || msg != c.msg {
+			t.Errorf("%q (comma %v): got %d %q", c.text, c.decimalComma, got, msg)
 		}
 	}
 }

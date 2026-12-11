@@ -223,12 +223,12 @@ func checkImportRow(
 		row.sellingKobo = kobo
 	}
 
-	if n, msg := importWholeNumber(cell("reorder_level"), 0); msg != "" {
+	if n, msg := importWholeNumber(cell("reorder_level"), 0, comma); msg != "" {
 		row.problem("reorder_level", msg)
 	} else {
 		row.product.ReorderLevel = n
 	}
-	if n, msg := importWholeNumber(cell("opening_quantity"), 0); msg != "" {
+	if n, msg := importWholeNumber(cell("opening_quantity"), 0, comma); msg != "" {
 		row.problem("opening_quantity", msg)
 	} else {
 		row.quantity = n
@@ -276,7 +276,7 @@ func checkImportRow(
 			}
 			optionNames[importKey(optName)] = n
 		}
-		qty, msg := importWholeNumber(qtyText, -1)
+		qty, msg := importWholeNumber(qtyText, -1, comma)
 		switch {
 		case msg != "":
 			row.problem(prefix+"quantity", msg)
@@ -302,17 +302,40 @@ func checkImportRow(
 	return row
 }
 
-// importPrice reads a naira amount as typed in a sheet ("1,250.50", "₦1250", "NGN 400") and
-// turns it into kobo with the till's own rounding. It answers a problem message, "" when fine.
-// Amounts as people type them. With a decimal point: 1250, 1250.50, 1,250.50 (commas only as
-// thousands separators). With a decimal comma (a semicolon CSV): 1250,50 and 1.250,50.
+// Numbers as people type them. pointNumber: 1250, 1250.50, 1,250.50 (commas only between
+// thousands). In a semicolon CSV, whose Excel writes a decimal comma, commaNumber: 1250,50 and
+// 1.250,50, plus plain point decimals (12.50) and 1,250.50, which can't be misread either.
 var (
-	pointAmount = regexp.MustCompile(`^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$`)
-	commaAmount = regexp.MustCompile(`^(\d+|\d{1,3}(\.\d{3})+)(,\d+)?$`)
+	pointNumber = regexp.MustCompile(`^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$`)
+	commaNumber = regexp.MustCompile(`^(\d+(,(\d{1,2}|\d{4,}))?|\d{1,3}(\.\d{3})+,\d+)$`)
+	plainPoint  = regexp.MustCompile(`^(\d+\.(\d{1,2}|\d{4,})|\d{1,3}(,\d{3})+\.\d+)$`)
 )
 
-// importPrice reads a naira amount into kobo. A comma whose meaning isn't clear, such as 250,5
-// in a comma-separated file, is refused rather than guessed.
+// unclearNumber is the problem for a separator that could mean either thing, such as 250,5 in a
+// comma-separated file or 1,250 in a semicolon one: guessing wrong would change it a thousandfold.
+const unclearNumber = "Unclear number: write it without thousands separators, " +
+	"with a point before any decimals, e.g. 1250.50."
+
+// numberText turns a typed number into one strconv can read, or answers ok false when its commas
+// or points could mean thousands or decimals. Text that isn't a number at all passes through for
+// the caller to refuse.
+func numberText(text string, decimalComma bool) (string, bool) {
+	switch {
+	case !decimalComma && pointNumber.MatchString(text):
+		return strings.ReplaceAll(text, ",", ""), true
+	case decimalComma && commaNumber.MatchString(text):
+		return strings.ReplaceAll(strings.ReplaceAll(text, ".", ""), ",", "."), true
+	case decimalComma && plainPoint.MatchString(text):
+		return strings.ReplaceAll(text, ",", ""), true
+	case strings.ContainsAny(text, ",") ||
+		decimalComma && strings.Contains(text, ".") && !strings.ContainsAny(text, "eE"):
+		return "", false
+	}
+	return text, true
+}
+
+// importPrice reads a naira amount as typed in a sheet ("1,250.50", "₦1250", "NGN 400") into
+// kobo with the till's own rounding. It answers a problem message, "" when fine.
 func importPrice(text, what string, decimalComma bool) (int, string) {
 	if text == "" {
 		return 0, "Required."
@@ -322,14 +345,9 @@ func importPrice(text, what string, decimalComma bool) (int, string) {
 	if len(cleaned) >= 3 && strings.EqualFold(cleaned[:3], "NGN") {
 		cleaned = cleaned[3:]
 	}
-	cleaned = strings.ReplaceAll(cleaned, " ", "")
-	switch {
-	case decimalComma && commaAmount.MatchString(cleaned):
-		cleaned = strings.ReplaceAll(strings.ReplaceAll(cleaned, ".", ""), ",", ".")
-	case !decimalComma && pointAmount.MatchString(cleaned):
-		cleaned = strings.ReplaceAll(cleaned, ",", "")
-	case strings.Contains(cleaned, ","):
-		return 0, "Not an amount in naira. Write kobo after a point, e.g. 1250.50."
+	cleaned, ok := numberText(strings.ReplaceAll(cleaned, " ", ""), decimalComma)
+	if !ok {
+		return 0, unclearNumber
 	}
 	naira, err := strconv.ParseFloat(cleaned, 64)
 	if err != nil || math.IsNaN(naira) || math.IsInf(naira, 0) {
@@ -347,14 +365,18 @@ func importPrice(text, what string, decimalComma bool) (int, string) {
 }
 
 // importWholeNumber reads a count. An empty cell is fallback; -1 as fallback makes it required.
-func importWholeNumber(text string, fallback int) (int, string) {
+func importWholeNumber(text string, fallback int, decimalComma bool) (int, string) {
 	if text == "" {
 		if fallback < 0 {
 			return 0, "Required."
 		}
 		return fallback, ""
 	}
-	value, err := strconv.ParseFloat(strings.ReplaceAll(text, ",", ""), 64)
+	cleaned, ok := numberText(strings.ReplaceAll(text, " ", ""), decimalComma)
+	if !ok {
+		return 0, unclearNumber
+	}
+	value, err := strconv.ParseFloat(cleaned, 64)
 	switch {
 	case err != nil || math.IsNaN(value) || math.IsInf(value, 0):
 		return 0, "Not a number."
@@ -420,8 +442,8 @@ func (s *inventoryService) PreviewProductImport(
 }
 
 // ImportProducts saves every new product of a sheet with no problems. A sheet with problems is
-// refused (saved false) with the same report as the preview. key is the retry key: a retry of
-// a saved import answers its first result, and the same key with another file is 409
+// refused (saved false) with the same report as the preview. key is the retry key: the same user
+// resending the same file under it gets the first result; another file or another user is 409
 // already_saved.
 func (s *inventoryService) ImportProducts(
 	ctx context.Context, data []byte, fileName, key string, userID int,
@@ -462,7 +484,11 @@ func (s *inventoryService) ImportProducts(
 		if found {
 			// Only the same user resending the same file is a retry.
 			if earlier.FileHash != fileHash || earlier.UserID != userID {
-				e := httperror.Conflict("This import was already saved with another file.", nil)
+				msg := "This import was already saved with another file."
+				if earlier.UserID != userID {
+					msg = "This import was already saved by someone else."
+				}
+				e := httperror.Conflict(msg, nil)
 				e.Reason = "already_saved"
 				return e
 			}
