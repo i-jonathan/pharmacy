@@ -100,8 +100,10 @@ What each line is for:
   `http://` and refuses every save, and the session and CSRF cookies are not marked `Secure`. It also
   decides whether the app sends `Strict-Transport-Security` (one year, no subdomains), which tells
   browsers to use HTTPS only for that address from then on. Once a shop has been reached over
-  HTTPS, its browsers refuse plain `http://` for that name for a year, so don't switch an
-  HTTPS address back to plain HTTP.
+  HTTPS, its browsers refuse plain `http://` for that name for a year, on every port, so don't
+  switch an HTTPS address back to plain HTTP, and don't also use the app's direct address
+  (`http://name:8000`) under the same name: the browser would try HTTPS on port 8000 and fail.
+  Behind an HTTPS proxy, publish port 8000 on `127.0.0.1` only.
 - **Security headers.** The app sets its own Content-Security-Policy, `X-Frame-Options`,
   `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` on every response
   (`middleware.SecurityHeaders`). Don't add a second CSP at the proxy: browsers apply both, and the
