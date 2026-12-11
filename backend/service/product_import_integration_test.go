@@ -6,6 +6,7 @@ import (
 	"pharmacy/internal/testdb"
 	"pharmacy/repository"
 	"pharmacy/service"
+	"strings"
 	"testing"
 )
 
@@ -110,9 +111,20 @@ func TestImportProductsAgainstTheDatabase(t *testing.T) {
 		t.Fatalf("products after retry: %d", n)
 	}
 
+	// Another user resending the same file under the same key is not a retry.
+	var other int
+	if err := db.Get(&other,
+		`INSERT INTO users (username, password) VALUES ('second', 'x') RETURNING id`); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = f.svc.ImportProducts(f.ctx, sheet, "stock.csv", "key-1", other)
+	requireStatus(t, err, http.StatusConflict)
+	_, _, err = f.svc.ImportProducts(f.ctx, sheet, "stock.csv", strings.Repeat("k", 101), f.uid)
+	requireStatus(t, err, http.StatusBadRequest)
+
 	// The same key with another file is refused.
-	other := []byte(importHeader + "Zinc,Vitamins,10,20,,,,,,\n")
-	_, _, err = f.svc.ImportProducts(f.ctx, other, "zinc.csv", "key-1", f.uid)
+	zinc := []byte(importHeader + "Zinc,Vitamins,10,20,,,,,,\n")
+	_, _, err = f.svc.ImportProducts(f.ctx, zinc, "zinc.csv", "key-1", f.uid)
 	requireStatus(t, err, http.StatusConflict)
 
 	// The sheet imported again under a new key: every row is now in the shop.
@@ -132,6 +144,6 @@ func TestImportProductsAgainstTheDatabase(t *testing.T) {
 	// Without inventory:edit nothing is read or saved.
 	_, err = f.svc.PreviewProductImport(asUser(), sheet)
 	requireStatus(t, err, http.StatusForbidden)
-	_, _, err = f.svc.ImportProducts(asUser(), other, "zinc.csv", "key-4", f.uid)
+	_, _, err = f.svc.ImportProducts(asUser(), zinc, "zinc.csv", "key-4", f.uid)
 	requireStatus(t, err, http.StatusForbidden)
 }

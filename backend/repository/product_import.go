@@ -19,7 +19,7 @@ const productImportLockKey = 31031
 const fetchProductKeysQuery = `SELECT id, name, COALESCE(barcode, '') AS barcode FROM product`
 
 const findProductImportQuery = `
-	SELECT details FROM audit_log
+	SELECT details, COALESCE(actor_id, 0) AS actor_id FROM audit_log
 	WHERE entity_type = 'inventory' AND action = 'products_imported' AND details->>'key' = $1
 	ORDER BY id LIMIT 1`
 
@@ -33,8 +33,11 @@ func (r *repo) LockProductImportTx(ctx context.Context, tx *sqlx.Tx) error {
 func (r *repo) FindProductImportTx(
 	ctx context.Context, tx *sqlx.Tx, key string,
 ) (types.ProductImportRecord, bool, error) {
-	var details []byte
-	err := tx.GetContext(ctx, &details, findProductImportQuery, key)
+	var row struct {
+		Details []byte `db:"details"`
+		ActorID int    `db:"actor_id"`
+	}
+	err := tx.GetContext(ctx, &row, findProductImportQuery, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return types.ProductImportRecord{}, false, nil
 	}
@@ -42,9 +45,10 @@ func (r *repo) FindProductImportTx(
 		return types.ProductImportRecord{}, false, err
 	}
 	var record types.ProductImportRecord
-	if err = json.Unmarshal(details, &record); err != nil {
+	if err = json.Unmarshal(row.Details, &record); err != nil {
 		return types.ProductImportRecord{}, false, err
 	}
+	record.UserID = row.ActorID
 	return record, true, nil
 }
 

@@ -70,4 +70,5 @@ type ExistingProductKey struct {
 type ProductImportRecord struct {
 	FileHash string              `json:"file_hash"`
 	Result   ProductImportResult `json:"result"`
+	UserID   int                 `json:"-"` // who saved it: the audit entry's actor
 }

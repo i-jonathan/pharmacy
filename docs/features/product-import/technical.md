@@ -86,8 +86,9 @@ flowchart LR
 
 ## Concurrency and retries
 
-- Same key and same file (by SHA-256): the first result is returned and nothing is saved again.
-- Same key, different file: 409 `already_saved`. The page makes a new key whenever a file is chosen.
+- Same key, same file (by SHA-256) and same user (the audit row's `actor_id`): the first result is returned and nothing is saved again. Another user or another file under the key is 409 `already_saved`.
+- The page makes a new key whenever a file is chosen. Browsers refuse to send a picked file that changed on disk, so the page asks for the file to be picked again after it's fixed (**Choose the fixed file**).
+- A product added through Add item while an import is between its check and its commit isn't seen by that import, which can then create a second product of that name. Add item doesn't check for duplicates at all today (it takes no lock and there is no unique rule on names or barcodes); see Known gaps.
 - A product added on Products between preview and import makes its row `skip` (or `error` for an in-sheet duplicate) on the re-check.
 
 ## Configuration
@@ -100,9 +101,9 @@ flowchart LR
 
 ## File reading
 
-- `.xlsx` (zip signature) is read with `github.com/xuri/excelize/v2` (pinned at v2.10.1: v2.11 needs Go 1.26), first sheet, raw cell values, so Excel dates arrive as serials and are converted with `excelize.ExcelDateToTime`.
+- `.xlsx` (zip signature) is read with `github.com/xuri/excelize/v2` (pinned at v2.10.1: v2.11 needs Go 1.26): first sheet, streamed with `Rows()` and stopped once past the row limit, raw cell values, so Excel dates arrive as serials and are converted with `excelize.ExcelDateToTime` using the workbook's 1900 or 1904 date system. Unzipping is capped at 64 MB in all (`xlsxUnzipLimit`), sheets over 16 MB going to a temporary file, so a small zip of a huge sheet is refused rather than inflated.
 - `.xls` (OLE signature) is refused with a message to save as `.xlsx`.
-- CSV must be UTF-8 (a BOM is stripped); `;` is used as the delimiter when the header has more semicolons than commas. Line numbers in problems are the file's real lines (`csv.Reader.FieldPos`), counting blank lines.
+- CSV must be UTF-8 (a BOM is stripped); `;` is used as the delimiter when the header (the first non-blank line) has more semicolons than commas, and then prices use a decimal comma (`1.250,50`). With `,` files, commas are thousands separators only in groups of three (`1,250.50`); any other comma in a price is a row problem, never guessed. Line numbers in problems are the file's real lines (`csv.Reader.FieldPos`), counting blank lines.
 - Headers are lower-cased with spaces and hyphens turned into `_`; the first non-blank row is the header; a repeated column is refused.
 
 ## Tests
@@ -117,6 +118,7 @@ flowchart LR
 - Updating prices of existing products from a sheet — follow-up card.
 - `POST /inventory/add-item` has no permission check, so a cashier can still add products one at a time — follow-up card.
 - Batch numbers aren't stored for any delivery.
+- Add item can create a product with the same name as one an import is saving (and as any existing product); a duplicate warning on Add item would close both — follow-up card.
 
 ## History
 

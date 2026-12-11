@@ -51,9 +51,40 @@ func TestParseImportCSVNormalizesHeadersAndSkipsBlankLines(t *testing.T) {
 }
 
 func TestParseImportCSVWithSemicolons(t *testing.T) {
-	sheet := mustParse(t, "name;category;cost_price;selling_price\nA;B;1,50;2\n")
-	if sheet.rows[0].cells["cost_price"] != "1,50" {
-		t.Fatalf("cells %v", sheet.rows[0].cells)
+	// A blank first line doesn't hide the header's separator.
+	sheet := mustParse(t, "\n name;category;cost_price;selling_price\nA;B;1,50;2\n")
+	if sheet.rows[0].cells["cost_price"] != "1,50" || !sheet.format.decimalComma {
+		t.Fatalf("cells %v, format %+v", sheet.rows[0].cells, sheet.format)
+	}
+	rows, report, err := checkImportSheet(sheet, emptyCatalog(), importToday)
+	if err != nil || report.Summary.Error != 0 || rows[0].product.CostPriceKobo != 150 {
+		t.Fatalf("decimal comma: %v %+v", err, report.Rows)
+	}
+}
+
+func TestImportPriceFormats(t *testing.T) {
+	for _, c := range []struct {
+		text         string
+		decimalComma bool
+		kobo         int
+	}{
+		{"1250", false, 125000}, {"1,250.50", false, 125050}, {"₦14,000", false, 1400000},
+		{"NGN 1 250.5", false, 125050}, {"1250,50", true, 125050}, {"1.250,5", true, 125050},
+		{"400", true, 40000},
+	} {
+		kobo, msg := importPrice(c.text, "Price", c.decimalComma)
+		if msg != "" || kobo != c.kobo {
+			t.Errorf("%q (comma %v): got %d %q, want %d", c.text, c.decimalComma, kobo, msg, c.kobo)
+		}
+	}
+	// A comma that could be kobo or thousands is refused, never guessed.
+	for _, c := range []struct {
+		text         string
+		decimalComma bool
+	}{{"250,5", false}, {"1,25", false}, {"12,50.00", false}, {"1.250,50.1", true}} {
+		if _, msg := importPrice(c.text, "Price", c.decimalComma); msg == "" {
+			t.Errorf("%q (comma %v): accepted", c.text, c.decimalComma)
+		}
 	}
 }
 
@@ -273,16 +304,55 @@ func TestImportDateFormats(t *testing.T) {
 		"2027-01-05": "2027-01-05", "05/01/2027": "2027-01-05", "5/1/2027": "2027-01-05",
 		"05-01-2027": "2027-01-05", "46387": "2026-12-31", "2026-12-11": "2026-12-11",
 	} {
-		got, msg := importDate(text, importToday)
+		got, msg := importDate(text, importToday, false)
 		if msg != "" || got.Format("2006-01-02") != want {
 			t.Errorf("%s: got %v %q, want %s", text, got, msg, want)
 		}
 	}
 	for _, text := range []string{"12", "tomorrow", "2027-13-01", "100000"} {
-		if _, msg := importDate(text, importToday); msg == "" {
+		if _, msg := importDate(text, importToday, false); msg == "" {
 			t.Errorf("%s: accepted", text)
 		}
 	}
+}
+
+func TestImportDate1904(t *testing.T) {
+	// 46387 is 2026-12-31 counted from 1900; from 1904 it is four years and a day later.
+	got, msg := importDate("46387", importToday, true)
+	if msg != "" || got.Format("2006-01-02") != "2031-01-01" {
+		t.Fatalf("got %v %q", got, msg)
+	}
+}
+
+func TestParseImportXLSXStopsAtTheRowLimit(t *testing.T) {
+	f := excelize.NewFile()
+	w, err := f.NewStreamWriter("Sheet1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.SetRow("A1", []any{"name", "category", "cost_price", "selling_price"})
+	for i := 2; i <= maxProductImportRows+50; i++ {
+		cell, _ := excelize.CoordinatesToCellName(1, i)
+		_ = w.SetRow(cell, []any{"a", "b", 1, 2})
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetWorkbookProps(&excelize.WorkbookPropsOptions{
+		Date1904: func() *bool { v := true; return &v }(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := f.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	rows, date1904, err := readXLSX(buf.Bytes())
+	if err != nil || !date1904 || len(rows) != maxProductImportRows+2 {
+		t.Fatalf("read %d rows, 1904 %v, %v", len(rows), date1904, err)
+	}
+	_, err = parseImportFile(buf.Bytes())
+	requireBadRequest(t, err, "more than 5000")
 }
 
 func TestTemplateHasEveryKnownColumnAndChecksClean(t *testing.T) {

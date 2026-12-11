@@ -34,7 +34,7 @@ In the sidebar, open **Inventory**, then **Products**, and press **Import produc
 
 1. On **Import products**, press **Choose file** and pick your spreadsheet. The app checks every row straight away. Nothing is saved yet.
 2. Read the three counts at the top: **New products**, **Already in the shop** and **Rows with problems**, and the table below them. Rows with problems are listed first, with the column and what is wrong.
-3. If there are problems, press **Download problems** to get the list as a spreadsheet, fix the rows in your file, save it and press **Check again**.
+3. If there are problems, press **Download problems** to get the list as a spreadsheet, fix the rows in your file and save it. Then press **Choose the fixed file** and pick it again: the browser won't send a file that changed since you chose it.
 4. When no row has a problem, press **Import N products**. The box that opens repeats what will happen. Press **Import** to save.
 
 **You'll see:** "Imported 120 products. 4 already in the shop were skipped. Opening stock is in Received items history." with a link back to Products.
@@ -50,7 +50,7 @@ In the sidebar, open **Inventory**, then **Products**, and press **Import produc
 
 - A file can be up to 5 MB and 5,000 products. Split a bigger list into several files.
 - Column names can be in any order and any case ("Cost Price" works for cost_price). Columns the app doesn't use are listed and ignored.
-- Prices are in naira and may be written with ₦, NGN or commas, for example ₦1,250.50.
+- Prices are in naira and may be written with ₦, NGN or commas between thousands, for example ₦1,250.50. A CSV saved with semicolons between columns uses a comma before the kobo (1250,50), as Excel writes it there. A comma that could mean either, such as 250,5 in an ordinary CSV, is a problem to fix.
 - Quantities and the reorder level are whole numbers from 0 to 1,000,000. An option holds at least 1 unit.
 - An expiry date can't be in the past. It's only read when the row has an opening quantity.
 - A product whose barcode or name (ignoring capitals and extra spaces) is already in the shop is skipped and never changed. To change prices of existing products, edit them on **Products**.
@@ -64,6 +64,8 @@ In the sidebar, open **Inventory**, then **Products**, and press **Import produc
 |---|---|---|
 | "Required." under a column | A required cell is empty. | Fill it in. |
 | "Not an amount in naira." | A price has letters or other characters. | Type the price as a number, for example 1250.50. |
+| "Not an amount in naira. Write kobo after a point, e.g. 1250.50." | A comma in the price could mean kobo or thousands. | Write it with a point for kobo, for example 250.50. |
+| "The file couldn't be sent. If you changed it since choosing it, choose it again; …" | You saved the file again after choosing it. | Press **Choose the fixed file** and pick it again. |
 | "Not a date. Use YYYY-MM-DD, e.g. 2027-06-30." | The expiry isn't a date the app understands. | Use 2027-06-30 or 30/06/2027. |
 | "This date has passed." | The expiry date is in the past. | Correct it, or leave the stock out. |
 | "Same name as line 12." (or barcode) | Two rows describe the same product. | Keep one row. |
@@ -73,7 +75,7 @@ In the sidebar, open **Inventory**, then **Products**, and press **Import produc
 | "This is an old Excel file (.xls). …" | The app reads .xlsx and CSV only. | Open it in Excel and save it as .xlsx. |
 | "The file is larger than 5 MB." or "The file has more than 5000 products." | The file is too big for one import. | Split it into smaller files and import each. |
 | "Every product in the file is already in the shop. Nothing to import." | Everything in the file was imported before. | Nothing to do. |
-| "Some rows have problems now, so nothing was saved." | Someone added one of the products while you were checking. | Close the box, read the table and check again. |
+| "Some rows have problems now, so nothing was saved." | Someone added one of the products while you were checking. | Close the box, read the table and fix the file. |
 
 ## Questions people ask
 

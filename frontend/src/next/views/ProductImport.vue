@@ -45,9 +45,9 @@
           :disabled="checking"
           @change="pickFile"
         />
-        <Button v-if="file && !checking" variant="outline" size="sm" @click="check">
+        <Button v-if="file && !checking" variant="outline" size="sm" @click="chooseAgain">
           <RotateCw :size="14" class="mr-1" />
-          Check again
+          Choose the fixed file
         </Button>
         <span v-if="checking" class="flex items-center text-sm text-muted-foreground">
           <RotateCw :size="14" class="mr-2 animate-spin" />
@@ -79,7 +79,7 @@
         >
           <p class="text-xs uppercase tracking-wider text-muted-foreground">Rows with problems</p>
           <p class="text-2xl font-semibold" :class="{ 'text-destructive': report.summary.error }">{{ report.summary.error }}</p>
-          <p class="text-xs text-muted-foreground">{{ report.summary.error ? "Fix these, then check again" : "None" }}</p>
+          <p class="text-xs text-muted-foreground">{{ report.summary.error ? "Fix these in the file, then choose it again" : "None" }}</p>
         </div>
       </div>
 
@@ -202,6 +202,16 @@ function rowDetails(row) {
   return parts.join(", ") || "Ready to import";
 }
 
+// A browser won't send a file that changed on disk since it was picked, so after fixing the file
+// it has to be picked again. Clearing the box first makes picking the same name count as a change.
+function chooseAgain() {
+  if (!fileInput.value) return;
+  fileInput.value.value = "";
+  fileInput.value.click();
+}
+
+const CHANGED_FILE = "The file couldn't be sent. If you changed it since choosing it, choose it again; otherwise check the connection.";
+
 function pickFile(event) {
   file.value = event.target.files?.[0] || null;
   retryKey.value = newRetryKey();
@@ -230,7 +240,7 @@ async function check() {
     }
     report.value = await res.json();
   } catch {
-    notice.value = { error: true, text: "The file couldn't be checked. Check the connection and try again." };
+    notice.value = { error: true, text: CHANGED_FILE };
   } finally {
     checking.value = false;
   }
@@ -276,18 +286,19 @@ async function postImport() {
       body: formWith({ idempotency_key: retryKey.value }),
     });
   } catch {
-    throw new Error("The import didn't reach the server. Try again: it won't be saved twice.");
+    throw new Error(`${CHANGED_FILE} Pressing Import again never saves it twice.`);
   }
   if (res.ok) return res.json();
-  const body = await res.clone().json().catch(() => ({}));
-  if (body.code === "import_problems" && body.report) {
-    report.value = body.report;
+  const { message, code } = await readError(res.clone(), "The import failed. Nothing was saved.");
+  if (code === "import_problems") {
+    const body = await res.json().catch(() => ({}));
+    if (body.report) report.value = body.report;
     throw new Error("Some rows have problems now, so nothing was saved. Close this and check the table.");
   }
-  if (body.code === "already_saved") {
-    throw new Error("This import was already saved from another file. Choose the file again to start over.");
+  if (code === "already_saved") {
+    throw new Error("This import was already saved, from another file or by someone else. Choose the file again to start over.");
   }
-  throw new Error((await readError(res, "The import failed. Nothing was saved.")).message);
+  throw new Error(message);
 }
 
 function csvCell(value) {

@@ -12,6 +12,7 @@ import (
 	"pharmacy/internal/constant"
 	"pharmacy/internal/types"
 	"pharmacy/model"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -110,7 +111,7 @@ func checkImportSheet(
 	firstByBarcode := map[string]int{}
 	newCategories := map[string]bool{}
 	for i, line := range sheet.rows {
-		row := checkImportRow(line, catalog, today)
+		row := checkImportRow(line, catalog, today, sheet.format)
 		if row.report.Status != types.ProductImportSkip {
 			// The same product twice in one sheet is a mistake to fix, not a skip: which row
 			// is right can't be told.
@@ -161,7 +162,9 @@ func (r *checkedRow) problem(column, message string) {
 	})
 }
 
-func checkImportRow(line importLine, catalog importCatalog, today time.Time) checkedRow {
+func checkImportRow(
+	line importLine, catalog importCatalog, today time.Time, format cellFormat,
+) checkedRow {
 	cell := func(name string) string { return line.cells[name] }
 	name := strings.Join(strings.Fields(cell("name")), " ")
 	category := strings.Join(strings.Fields(cell("category")), " ")
@@ -208,12 +211,13 @@ func checkImportRow(line importLine, catalog importCatalog, today time.Time) che
 		row.report.NewCategory = !known
 	}
 
-	if kobo, msg := importPrice(cell("cost_price"), "Cost price"); msg != "" {
+	comma := format.decimalComma
+	if kobo, msg := importPrice(cell("cost_price"), "Cost price", comma); msg != "" {
 		row.problem("cost_price", msg)
 	} else {
 		row.product.CostPriceKobo = kobo
 	}
-	if kobo, msg := importPrice(cell("selling_price"), "Selling price"); msg != "" {
+	if kobo, msg := importPrice(cell("selling_price"), "Selling price", comma); msg != "" {
 		row.problem("selling_price", msg)
 	} else {
 		row.sellingKobo = kobo
@@ -233,7 +237,7 @@ func checkImportRow(line importLine, catalog importCatalog, today time.Time) che
 	// An expiry only matters with stock to put it on; without one it is ignored, so a sheet
 	// that lists the expiry of items out of stock today still imports.
 	if text := cell("expiry_date"); text != "" && row.quantity > 0 {
-		expiry, msg := importDate(text, today)
+		expiry, msg := importDate(text, today, format.date1904)
 		if msg != "" {
 			row.problem("expiry_date", msg)
 		} else {
@@ -283,7 +287,7 @@ func checkImportRow(line importLine, catalog importCatalog, today time.Time) che
 		default:
 			option.QuantityPerUnit = qty
 		}
-		kobo, msg := importPrice(priceText, "Price")
+		kobo, msg := importPrice(priceText, "Price", format.decimalComma)
 		if msg != "" {
 			row.problem(prefix+"price", msg)
 			ok = false
@@ -300,7 +304,16 @@ func checkImportRow(line importLine, catalog importCatalog, today time.Time) che
 
 // importPrice reads a naira amount as typed in a sheet ("1,250.50", "₦1250", "NGN 400") and
 // turns it into kobo with the till's own rounding. It answers a problem message, "" when fine.
-func importPrice(text, what string) (int, string) {
+// Amounts as people type them. With a decimal point: 1250, 1250.50, 1,250.50 (commas only as
+// thousands separators). With a decimal comma (a semicolon CSV): 1250,50 and 1.250,50.
+var (
+	pointAmount = regexp.MustCompile(`^(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$`)
+	commaAmount = regexp.MustCompile(`^(\d+|\d{1,3}(\.\d{3})+)(,\d+)?$`)
+)
+
+// importPrice reads a naira amount into kobo. A comma whose meaning isn't clear, such as 250,5
+// in a comma-separated file, is refused rather than guessed.
+func importPrice(text, what string, decimalComma bool) (int, string) {
 	if text == "" {
 		return 0, "Required."
 	}
@@ -309,7 +322,15 @@ func importPrice(text, what string) (int, string) {
 	if len(cleaned) >= 3 && strings.EqualFold(cleaned[:3], "NGN") {
 		cleaned = cleaned[3:]
 	}
-	cleaned = strings.ReplaceAll(strings.ReplaceAll(cleaned, ",", ""), " ", "")
+	cleaned = strings.ReplaceAll(cleaned, " ", "")
+	switch {
+	case decimalComma && commaAmount.MatchString(cleaned):
+		cleaned = strings.ReplaceAll(strings.ReplaceAll(cleaned, ".", ""), ",", ".")
+	case !decimalComma && pointAmount.MatchString(cleaned):
+		cleaned = strings.ReplaceAll(cleaned, ",", "")
+	case strings.Contains(cleaned, ","):
+		return 0, "Not an amount in naira. Write kobo after a point, e.g. 1250.50."
+	}
 	naira, err := strconv.ParseFloat(cleaned, 64)
 	if err != nil || math.IsNaN(naira) || math.IsInf(naira, 0) {
 		return 0, "Not an amount in naira."
@@ -349,15 +370,15 @@ func importWholeNumber(text string, fallback int) (int, string) {
 
 // importDate reads an expiry as YYYY-MM-DD, DD/MM/YYYY (the order used in Nigeria) or an Excel
 // date number. A date before today is refused, as in receiving.
-func importDate(text string, today time.Time) (time.Time, string) {
+func importDate(text string, today time.Time, date1904 bool) (time.Time, string) {
 	var date time.Time
 	var err error
 	if serial, numErr := strconv.ParseFloat(text, 64); numErr == nil {
-		// Excel counts days from 1900; 20000 is 1954 and 80000 is 2119.
+		// Excel counts days from 1900 (or 1904); 20000 is 1954 and 80000 is 2119.
 		if serial < 20000 || serial > 80000 {
 			return time.Time{}, "Not a date. Use YYYY-MM-DD, e.g. 2027-06-30."
 		}
-		date, err = excelize.ExcelDateToTime(serial, false)
+		date, err = excelize.ExcelDateToTime(serial, date1904)
 	} else {
 		date, err = time.Parse("2006-01-02", text)
 		if err != nil {
@@ -411,8 +432,13 @@ func (s *inventoryService) ImportProducts(
 		)
 	}
 	key = strings.Join(strings.Fields(key), " ")
-	if key == "" || len(key) > 100 {
+	if key == "" {
 		return types.ProductImportResult{}, nil, badRequest("A retry key is required.")
+	}
+	if len(key) > 100 {
+		return types.ProductImportResult{}, nil, badRequest(
+			"The retry key is too long (the most is 100 characters).",
+		)
 	}
 	sheet, err := parseImportFile(data)
 	if err != nil {
@@ -434,7 +460,8 @@ func (s *inventoryService) ImportProducts(
 			return httperror.ServerError("failed to check the retry key", err)
 		}
 		if found {
-			if earlier.FileHash != fileHash {
+			// Only the same user resending the same file is a retry.
+			if earlier.FileHash != fileHash || earlier.UserID != userID {
 				e := httperror.Conflict("This import was already saved with another file.", nil)
 				e.Reason = "already_saved"
 				return e
