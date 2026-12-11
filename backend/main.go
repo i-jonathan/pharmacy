@@ -290,7 +290,9 @@ func run(settingsFiles []string) int {
 // requestStack is the middleware every request goes through, outermost first.
 func requestStack(settings func(context.Context) types.StoreSettings) middleware.Middleware {
 	return middleware.CreateStack(
-		// First, so nothing after it can read an unbounded body (T-152). The routes in
+		// First, so every page, error page and static file carries the headers (T-151).
+		middleware.SecurityHeaders,
+		// Before anything reads a body, so nothing can read an unbounded one (T-152). The routes in
 		// router.OwnBodyLimitPaths cap their own, larger bodies.
 		middleware.LimitBody(middleware.MaxRequestBody, router.OwnBodyLimitPaths...),
 		middleware.CSRFMiddleware,
