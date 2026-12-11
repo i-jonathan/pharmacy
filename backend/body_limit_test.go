@@ -46,5 +46,9 @@ func TestRequestStackCapsBodiesButNotTheImportUpload(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s with 2 MB: want %d, got %d", path, want, rec.Code)
 		}
+		// The served stack carries the security headers (T-151), on a refusal too.
+		if rec.Header().Get("Content-Security-Policy") == "" {
+			t.Errorf("%s: the served stack should set a Content-Security-Policy", path)
+		}
 	}
 }

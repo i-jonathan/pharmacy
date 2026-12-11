@@ -51,6 +51,7 @@ func (e *HTTPError) Render(w http.ResponseWriter, r *http.Request, tmpl *templat
 		"Code":      e.Code,
 		"Message":   e.Message,
 		"StoreName": types.StoreSettingsFrom(r.Context()).Name,
+		"Nonce":     types.CSPNonce(r.Context()),
 	})
 	if err != nil {
 		// Fallback if template rendering fails

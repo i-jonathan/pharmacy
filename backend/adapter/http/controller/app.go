@@ -32,6 +32,7 @@ func (c *appController) ServeV2(w http.ResponseWriter, r *http.Request) {
 		"Permissions": perms,
 		"Store":       types.StoreSettingsFrom(r.Context()),
 		"CSRFToken":   csrf.Token(r),
+		"Nonce":       types.CSPNonce(r.Context()),
 		"User": map[string]any{
 			"id":       userID,
 			"username": access.Username,
