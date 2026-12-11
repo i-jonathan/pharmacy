@@ -49,14 +49,18 @@
             <div class="text-sm font-medium">{{ user.username }}</div>
             <div class="text-xs text-muted-foreground">{{ user.role }}</div>
           </div>
-          <a
-            href="/user/logout"
-            class="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
-            @click.prevent="logout"
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-60"
+            :disabled="signingOut"
+            @click="logout"
           >
             <LogOut :size="14" :stroke-width="1.5" />
-            Logout
-          </a>
+            {{ signingOut ? "Signing out…" : "Logout" }}
+          </button>
+          <p v-if="logoutError" class="px-3 pb-2 text-xs text-destructive" role="alert">
+            {{ logoutError }}
+          </p>
         </div>
       </div>
 
@@ -67,19 +71,41 @@
 </template>
 
 <script setup>
-import { ref, inject } from "vue";
+import { ref, inject, watch } from "vue";
 import { useRoute } from "vue-router";
 import { Menu, User as UserIcon, ChevronDown, LogOut, ChevronRight } from "lucide-vue-next";
 import { UserKey } from "../composables/usePermissions.js";
 import { discardPersistedPosState } from "../composables/usePos.js";
+import { csrfFetch } from "../lib/csrf.js";
 import { Button } from "@/components/ui/button";
 
 defineEmits(["toggle-navigation"]);
 const route = useRoute();
 const user = inject(UserKey, { id: 0, username: "User", role: "" });
 const open = ref(false);
+const signingOut = ref(false);
+const logoutError = ref("");
+watch(open, (isOpen) => {
+  if (!isOpen) logoutError.value = "";
+});
 
-function logout() {
+const signOutFailed = "Couldn't sign out. Check the connection and try again.";
+
+async function logout() {
+  if (signingOut.value) return;
+  logoutError.value = "";
+  // Make sure the server answers before the till holds or empties an open sale for sign-out.
+  try {
+    const resp = await fetch("/csrf-token", {
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!resp.ok) throw new Error(`csrf-token: ${resp.status}`);
+  } catch {
+    logoutError.value = signOutFailed;
+    return;
+  }
   let intercepted = false;
   const request = new CustomEvent("pharmacy:logout-request", {
     detail: {
@@ -91,8 +117,21 @@ function logout() {
   if (!intercepted) completeLogout();
 }
 
-function completeLogout() {
-  discardPersistedPosState();
-  window.location.assign("/user/logout");
+// Sign-out is a POST with the CSRF token, so no other page or link can sign the user out. The
+// saved till is only cleared once the server has ended the session.
+async function completeLogout() {
+  if (signingOut.value) return;
+  signingOut.value = true;
+  logoutError.value = "";
+  try {
+    const resp = await csrfFetch("/user/logout", { method: "POST" });
+    if (!resp.ok) throw new Error(`sign-out: ${resp.status}`);
+    discardPersistedPosState();
+    window.location.assign("/user/login");
+  } catch {
+    open.value = true;
+    logoutError.value = signOutFailed;
+    signingOut.value = false;
+  }
 }
 </script>

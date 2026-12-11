@@ -26,7 +26,7 @@ func TestSignOutWithAnEndedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := httptest.NewRequest(http.MethodGet, "/user/logout", nil)
+	r := httptest.NewRequest(http.MethodPost, "/user/logout", nil)
 	r.Header.Set("Accept", "text/html")
 	r.AddCookie(rec.Result().Cookies()[0])
 	rec = httptest.NewRecorder()
@@ -76,7 +76,7 @@ func TestSignOutEndsTheSessionOnTheServer(t *testing.T) {
 	}
 
 	sessions := &fakeSessions{}
-	r := httptest.NewRequest(http.MethodGet, "/user/logout", nil)
+	r := httptest.NewRequest(http.MethodPost, "/user/logout", nil)
 	r.AddCookie(rec.Result().Cookies()[0])
 	InitUserRouter(nil, sessions, nil).ServeHTTP(httptest.NewRecorder(), r)
 	if len(sessions.ended) != 1 || sessions.ended[0] != 3 {
@@ -84,7 +84,7 @@ func TestSignOutEndsTheSessionOnTheServer(t *testing.T) {
 	}
 
 	// Without a signed-in session there is nothing to end.
-	r = httptest.NewRequest(http.MethodGet, "/user/logout", nil)
+	r = httptest.NewRequest(http.MethodPost, "/user/logout", nil)
 	InitUserRouter(nil, sessions, nil).ServeHTTP(httptest.NewRecorder(), r)
 	if len(sessions.ended) != 1 {
 		t.Fatal("a signed-out browser's sign-out must not end anyone's session")

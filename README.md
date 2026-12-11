@@ -305,7 +305,7 @@ pharmacy/
 |--------|---------------|------------------------|
 | GET    | `/login`      | Login page             |
 | POST   | `/login`      | Authenticate user      |
-| GET    | `/logout`     | End session            |
+| POST   | `/logout`     | End session (CSRF token required; a GET goes to `/app/` and ends nothing) |
 
 All routes except `/user/*` and static assets require an authenticated session.
 
