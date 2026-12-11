@@ -88,3 +88,16 @@ func TestAnOddHostCannotAddToThePolicy(t *testing.T) {
 		t.Fatalf("the host leaked into the policy: %s", csp)
 	}
 }
+
+func TestAnIPv6HostIsLeftToSelf(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/app/", nil)
+	req.Host = "[fd00::10]:8000"
+	rec, _ := withHeaders(req)
+	if csp := rec.Header().
+		Get("Content-Security-Policy"); !strings.Contains(
+		csp,
+		"connect-src 'self';",
+	) {
+		t.Fatalf("a bracketed host is not a valid CSP source: %s", csp)
+	}
+}

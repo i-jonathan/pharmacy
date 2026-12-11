@@ -58,15 +58,16 @@ func contentSecurityPolicy(nonce, host string) string {
 	}, "; ")
 }
 
-// plainHost reports whether host is only a name or address and a port, so it cannot add to the
-// policy (the Host header may carry characters such as ';').
+// plainHost reports whether host is only a name or IPv4 address and a port, so it cannot add to
+// the policy (the Host header may carry characters such as ';'). An IPv6 host is left to 'self':
+// a bracketed address is not a valid CSP source.
 func plainHost(host string) bool {
 	if host == "" {
 		return false
 	}
 	for _, c := range host {
 		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
-			strings.ContainsRune(".-:[]", c)
+			strings.ContainsRune(".-:", c)
 		if !ok {
 			return false
 		}

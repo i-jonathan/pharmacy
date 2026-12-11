@@ -42,15 +42,23 @@ func TestInlineScriptsCarryTheNonce(t *testing.T) {
 	}
 }
 
+// errorPageCodes covers each branch of error.html, which shows different links per code.
+var errorPageCodes = []int{400, 401, 403, 404, 409, 500}
+
 // inlineHandler matches an event handler attribute such as onclick=, which a nonce cannot allow.
 var inlineHandler = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
 
 func TestServerPagesHaveNoInlineEventHandlers(t *testing.T) {
 	parseTemplates()
-	for _, page := range []string{"next-dashboard.html", "login-v2.html", "error.html"} {
+	pages := []string{"next-dashboard.html", "login-v2.html"}
+	codes := []int{0, 0}
+	for _, code := range errorPageCodes {
+		pages, codes = append(pages, "error.html"), append(codes, code)
+	}
+	for i, page := range pages {
 		var out strings.Builder
 		if err := tmpl.ExecuteTemplate(&out, page, map[string]any{
-			"Store": types.StandInStoreSettings(), "StoreName": "Shop", "Code": 404,
+			"Store": types.StandInStoreSettings(), "StoreName": "Shop", "Code": codes[i],
 		}); err != nil {
 			t.Fatalf("%s: %v", page, err)
 		}
