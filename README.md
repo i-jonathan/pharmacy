@@ -80,6 +80,7 @@ The SPA calls the JSON endpoints under `/api`, `/sales`, `/inventory`, `/admin` 
 - Reorder level monitoring (Low Stock page, with PDF export)
 - Expiry tracking (earliest expiry per product); Expiring page lists items expiring within 90 days (PDF export)
 - **CSV export** of current stock
+- **Product import** (Products → Import products, `inventory:edit`): load products, prices, up to three price options and opening stock from a CSV or `.xlsx` file. Every row is checked first, products already in the shop are skipped, new categories are created, and the import is all or nothing and safe to retry. See [docs/features/product-import](docs/features/product-import/guide.md)
 - Stock movement ledger (receives, sales, returns, stock-taking adjustments)
 - Edit product details and prices; requires `inventory:edit`. Stock isn't edited here: use stock adjustments
 - **Stock adjustments** (Inventory → Stock Adjustments, `stock:adjust`, managers by default):
@@ -336,6 +337,9 @@ All routes except `/user/*` and static assets require an authenticated session.
 | GET    | `/inventory/report/stock`               | Export stock CSV              |
 | GET    | `/inventory/product/{id}`               | Product details (JSON)        |
 | PUT    | `/inventory/product/{id}`               | Update product details and prices (requires `inventory:edit`) |
+| GET    | `/inventory/import/template.csv`        | Product import template (`inventory:edit`) |
+| POST   | `/inventory/import/preview`             | Check a product spreadsheet, saving nothing (multipart `file`, `inventory:edit`) |
+| POST   | `/inventory/import`                     | Import a product spreadsheet (multipart `file` + `idempotency_key`, `inventory:edit`) |
 | POST   | `/inventory/stock-adjustments`          | Adjust stock (`stock:adjust`)  |
 | GET    | `/inventory/stock-adjustments`          | Adjustment history, paged (`stock:adjust`) |
 | POST   | `/inventory/stock-flags`                | Flag a product for checking (`stock:flag` or `stock:adjust`) |

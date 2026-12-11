@@ -45,5 +45,13 @@
     "backend/adapter/http/middleware/store_settings.go",
     "backend/internal/types/store_settings.go",
     "backend/db/migrations/*store_settings*"
+  ],
+  "product-import": [
+    "frontend/src/next/views/ProductImport.vue",
+    "backend/service/product_import*.go",
+    "backend/repository/product_import.go",
+    "backend/adapter/http/controller/product_import.go",
+    "backend/adapter/http/router/product_import*.go",
+    "backend/internal/types/product_import.go"
   ]
 }
