@@ -10,6 +10,11 @@ import (
 	"pharmacy/service"
 )
 
+// OwnBodyLimitPaths are the full paths whose handlers take a body larger than
+// middleware.MaxRequestBody and cap it themselves: the product import upload (T-031, 5 MB). The
+// request stack leaves these out of its 1 MB cap, so keep the list in step with the routes.
+var OwnBodyLimitPaths = []string{"/inventory/import", "/inventory/import/preview"}
+
 func InitInventoryRouter(svc service.InventoryService, tmpl *template.Template) http.Handler {
 	inventoryController := controller.NewInventoryController(svc)
 	inventoryMux := http.NewServeMux()

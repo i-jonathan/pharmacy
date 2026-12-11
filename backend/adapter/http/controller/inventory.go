@@ -60,8 +60,7 @@ func NewInventoryController(svc service.InventoryService) *inventoryController {
 
 func (c *inventoryController) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	var params types.CreateProductRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &params) {
 		return
 	}
 
@@ -116,8 +115,7 @@ func (c *inventoryController) MergePurchaseOrder(w http.ResponseWriter, r *http.
 		return
 	}
 	var req types.MergePurchaseOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &req) {
 		return
 	}
 	if err := c.service.MergePurchaseOrder(r.Context(), id, req, requestUserID(r)); err != nil {
@@ -143,8 +141,7 @@ func (c *inventoryController) versionedAction(
 		return
 	}
 	var req types.PurchaseOrderActionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &req) {
 		return
 	}
 	if err := act(id, req.Version); err != nil {
@@ -161,8 +158,7 @@ func (c *inventoryController) RejectPurchaseOrder(w http.ResponseWriter, r *http
 		return
 	}
 	var req types.ClosePurchaseOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &req) {
 		return
 	}
 	err = c.service.RejectPurchaseOrder(r.Context(), id, req.Version, req.Reason, requestUserID(r))
@@ -184,8 +180,7 @@ func (c *inventoryController) CountPendingPurchaseOrders(w http.ResponseWriter, 
 
 func (c *inventoryController) SavePurchaseOrder(w http.ResponseWriter, r *http.Request) {
 	var order types.PurchaseOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&order); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeJSONWithin(w, r, &order, maxListBody) {
 		return
 	}
 	userID := requestUserID(r)
@@ -229,8 +224,7 @@ func (c *inventoryController) ClosePurchaseOrder(w http.ResponseWriter, r *http.
 		return
 	}
 	var req types.ClosePurchaseOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &req) {
 		return
 	}
 	userID, _ := r.Context().Value(constant.UserIDKey).(int)
@@ -264,8 +258,7 @@ func (c *inventoryController) MovePurchaseOrderOutstanding(w http.ResponseWriter
 		return
 	}
 	var req types.MoveOutstandingRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeJSONWithin(w, r, &req, maxListBody) {
 		return
 	}
 	userID, _ := r.Context().Value(constant.UserIDKey).(int)
@@ -334,8 +327,7 @@ func (c *inventoryController) ReceiveSupply(w http.ResponseWriter, r *http.Reque
 	}
 
 	var params types.ReceiveSupplyRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeJSONWithin(w, r, &params, maxListBody) {
 		return
 	}
 	params.UserID = uid
@@ -357,8 +349,7 @@ func (c *inventoryController) ReceiveSupply(w http.ResponseWriter, r *http.Reque
 func (c *inventoryController) HoldReceivingItems(w http.ResponseWriter, r *http.Request) {
 	var heldTransaction types.HoldTransactionRequest
 
-	if err := json.NewDecoder(r.Body).Decode(&heldTransaction); err != nil {
-		httperror.BadRequest("Invalid JSON", err).JSONRespond(w)
+	if !decodeJSONWithin(w, r, &heldTransaction, maxListBody) {
 		return
 	}
 
@@ -510,8 +501,7 @@ func (c *inventoryController) UpdateProduct(w http.ResponseWriter, r *http.Reque
 	}
 
 	var params types.UpdateProductRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &params) {
 		return
 	}
 

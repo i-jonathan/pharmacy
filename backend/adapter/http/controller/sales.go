@@ -31,8 +31,7 @@ func (c *saleController) CreateSale(w http.ResponseWriter, r *http.Request) {
 
 	var saleParams types.Sale
 
-	if err := json.NewDecoder(r.Body).Decode(&saleParams); err != nil {
-		httperror.BadRequest("Invalid JSON", err).JSONRespond(w)
+	if !decodeJSONWithin(w, r, &saleParams, maxSaleBody) {
 		return
 	}
 
@@ -141,8 +140,7 @@ func (c *saleController) ChangeSaleCustomer(w http.ResponseWriter, r *http.Reque
 func (c *saleController) HoldSaleTransaction(w http.ResponseWriter, r *http.Request) {
 	var heldTransaction types.HoldTransactionRequest
 
-	if err := json.NewDecoder(r.Body).Decode(&heldTransaction); err != nil {
-		httperror.BadRequest("Invalid JSON", err).JSONRespond(w)
+	if !decodeJSONWithin(w, r, &heldTransaction, maxSaleBody) {
 		return
 	}
 
@@ -201,8 +199,7 @@ func (c *saleController) ReturnItems(w http.ResponseWriter, r *http.Request) {
 
 	var returnParams types.ReturnSale
 
-	if err := json.NewDecoder(r.Body).Decode(&returnParams); err != nil {
-		httperror.BadRequest("Invalid JSON", err).JSONRespond(w)
+	if !decodeJSONWithin(w, r, &returnParams, maxSaleBody) {
 		return
 	}
 

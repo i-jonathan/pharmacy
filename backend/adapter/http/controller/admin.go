@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"pharmacy/adapter/http/helper"
@@ -41,8 +40,7 @@ func (c *adminController) ListPermissions(w http.ResponseWriter, r *http.Request
 
 func (c *adminController) CreatePermission(w http.ResponseWriter, r *http.Request) {
 	var params types.CreatePermissionRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &params) {
 		return
 	}
 
@@ -159,31 +157,6 @@ func (c *adminController) ListUsers(w http.ResponseWriter, r *http.Request) {
 	helper.JSONResponse(w, http.StatusOK, users)
 }
 
-// maxJSONBody caps request bodies that carry passwords, which are then hashed with Argon2id.
-const maxJSONBody = 16 * 1024
-
-// decodeLimitedJSON decodes a JSON body of at most maxJSONBody bytes into v. It writes the error
-// response itself and reports whether decoding succeeded.
-func decodeLimitedJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeJSONWithin(w, r, v, maxJSONBody)
-}
-
-// decodeJSONWithin is decodeLimitedJSON with its own size limit, for larger requests.
-func decodeJSONWithin(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v)
-	var tooLarge *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooLarge):
-		httperror.NewHttpError(http.StatusRequestEntityTooLarge, "request too large", err).
-			JSONRespond(w)
-		return false
-	case err != nil:
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
-		return false
-	}
-	return true
-}
-
 // CreateUser adds a staff account. The admin making the request is recorded as the actor.
 func (c *adminController) CreateUser(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := r.Context().Value(constant.UserIDKey).(int)
@@ -218,8 +191,7 @@ func (c *adminController) UpdateUserRole(w http.ResponseWriter, r *http.Request)
 	}
 
 	var params types.UpdateUserRoleRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &params) {
 		return
 	}
 
@@ -305,8 +277,7 @@ func (c *adminController) ListCategories(w http.ResponseWriter, r *http.Request)
 
 func (c *adminController) CreateCategory(w http.ResponseWriter, r *http.Request) {
 	var params types.CreateCategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &params) {
 		return
 	}
 
@@ -331,8 +302,7 @@ func (c *adminController) UpdateCategory(w http.ResponseWriter, r *http.Request)
 	}
 
 	var params types.UpdateCategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
-		httperror.BadRequest("invalid json", err).JSONRespond(w)
+	if !decodeLimitedJSON(w, r, &params) {
 		return
 	}
 
