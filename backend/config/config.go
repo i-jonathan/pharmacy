@@ -27,6 +27,9 @@ type Config struct {
 	Port          string `env:"PHARMACY_PORT"     env-default:"8000"`
 	CSRFKey       string `env:"CSRF_KEY"`
 	SessionSecret string `env:"SESSION_SECRET"`
+	// TrustProxyHeaders: the app is behind a proxy that sets X-Forwarded-For, so the sign-in
+	// limit per client address reads the address from it (T-150, ClientAddr).
+	TrustProxyHeaders bool `env:"TRUST_PROXY_HEADERS" env-default:"false"`
 
 	// Backups (T-026); see docs/backups.md. BackupDir empty means a "backups" folder beside the
 	// executable. BackupCopyDir empty means no copy; a copy also needs BackupPassword, which

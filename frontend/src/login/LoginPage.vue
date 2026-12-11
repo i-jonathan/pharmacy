@@ -16,11 +16,15 @@ const showPassword = ref(false);
 const isDark = ref(false);
 const isSubmitting = ref(false);
 const hasLoginError = ref(props.hasLoginError);
+// Set when the server refuses with a message of its own: too many attempts (T-150), or a
+// problem on its side. A wrong password keeps the usual text.
+const loginMessage = ref("");
 const passwordType = computed(() => (showPassword.value ? "text" : "password"));
 
 async function submitLogin(event) {
   if (isSubmitting.value) return;
   hasLoginError.value = false;
+  loginMessage.value = "";
   isSubmitting.value = true;
   const formData = new FormData(event.currentTarget);
 
@@ -38,9 +42,13 @@ async function submitLogin(event) {
         password: formData.get("password"),
       }),
     });
-    const data = await response.json();
-    if (!response.ok || !data.redirect) throw new Error("Login failed");
-    window.location.assign(data.redirect);
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.redirect) {
+      window.location.assign(data.redirect);
+      return;
+    }
+    if (response.status === 429 || response.status >= 500) loginMessage.value = data.error || "";
+    throw new Error("Login failed");
   } catch {
     hasLoginError.value = true;
     isSubmitting.value = false;
@@ -107,7 +115,7 @@ onMounted(() => {
           <p class="mt-2 text-sm leading-6 text-neutral-600 dark:text-neutral-400">Sign in with your pharmacy account to continue.</p>
 
           <div v-if="hasLoginError" class="mt-6 border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">
-            We couldn’t sign you in. Check your username and password, then try again.
+            {{ loginMessage || "We couldn’t sign you in. Check your username and password, then try again." }}
           </div>
 
           <form class="mt-8 space-y-5" @submit.prevent="submitLogin">

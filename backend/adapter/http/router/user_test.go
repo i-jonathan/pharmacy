@@ -134,7 +134,7 @@ func TestSignInStartsAFreshSession(t *testing.T) {
 // signsInAda accepts any password for user 7.
 type signsInAda struct{ service.UserService }
 
-func (signsInAda) AuthenticateUser(_ context.Context, u *model.User) error {
+func (signsInAda) AuthenticateUser(_ context.Context, u *model.User, _ string) error {
 	u.ID = 7
 	return nil
 }
@@ -157,5 +157,33 @@ func TestSignInPageOpensForACookieWithoutASession(t *testing.T) {
 	InitUserRouter(nil, nil, page).ServeHTTP(rec, r)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("want the sign-in page, got %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// locksOut refuses every sign-in as locked for 14 minutes and 2 seconds more.
+type locksOut struct{}
+
+func (locksOut) AuthenticateUser(_ context.Context, _ *model.User, _ string) error {
+	now := time.Now()
+	return &service.LockedOutError{Until: now.Add(14*time.Minute + 2*time.Second), Now: now}
+}
+
+// A locked sign-in is 429 with code locked_out, the seconds to wait and a message in minutes.
+func TestALockedSignInIsTooManyRequests(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/user/login",
+		strings.NewReader(`{"username":"ada","password":"calm river 47"}`))
+	rec := httptest.NewRecorder()
+	InitUserRouter(locksOut{}, &fakeSessions{}, nil).ServeHTTP(rec, r)
+
+	body := rec.Body.String()
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "842" ||
+		!strings.Contains(body, `"code":"locked_out"`) ||
+		!strings.Contains(body, `"retry_after_seconds":842`) ||
+		!strings.Contains(body, "Try again in 15 minutes.") {
+		t.Fatalf("want 429 locked_out, got %d %q %s", rec.Code, rec.Header().Get("Retry-After"),
+			body)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("a locked sign-in must not start a session")
 	}
 }

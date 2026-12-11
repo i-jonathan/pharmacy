@@ -86,6 +86,10 @@ const (
 	AuditActionSaleOversold        = "oversold"
 	// AuditActionSignedOutEverywhere: an admin ended every session of a user.
 	AuditActionSignedOutEverywhere = "signed_out_everywhere"
+	// AuditActionLockedOut: too many wrong passwords locked a user's sign-in (T-150); no actor.
+	AuditActionLockedOut = "locked_out"
+	// AuditActionUnlocked: an admin ended a user's sign-in lock early.
+	AuditActionUnlocked = "unlocked"
 )
 
 // Stock flag statuses (stock_flag.status).
