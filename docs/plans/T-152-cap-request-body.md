@@ -50,9 +50,14 @@ leave plenty of room.
 - Step 4 is done on the server instead of in the SPA: most pages print the server's `error`
   text directly rather than going through one helper, so the 413 reply itself carries the
   friendly message ("That's too much to send at once…") and the code `too_large`.
-- Sign-in already capped its body at 16 KB (`controller/user.go`); left as is.
-- The outer cap skips `/inventory/import` and `/inventory/import/preview`, whose handler (T-031)
-  allows a 5 MB spreadsheet. On `main` before T-031 merges, those paths do not exist.
+- Sign-in already capped its body at 16 KB (`controller/user.go`); it now answers too large with
+  the same 413 `too_large`, keeping "Invalid login request." for anything else.
+- The outer cap skips `router.OwnBodyLimitPaths` (`/inventory/import`, `/inventory/import/preview`),
+  kept beside the inventory routes, whose handler (T-031) allows a 5 MB spreadsheet. On `main`
+  before T-031 merges, those paths do not exist. `requestStack` in `main.go` builds the stack, so
+  a test checks the cap and the exemption as served.
+- Holding a sale, holding a receiving draft and starting a stock count printed a fixed message;
+  they now show the server's text, so the 413 message reaches the user.
 
 ## Testing
 Unit and router tests above; manual sale and receiving in the running app.
