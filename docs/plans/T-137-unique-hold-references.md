@@ -38,6 +38,13 @@ updates the same hold; a receiving hold under a sale's reference makes a new hol
 across types touch nothing; a reference nobody holds becomes a new hold. Checked that three of
 the four fail on the old code.
 
+## Changes while building
+- Review: finishing a sale now stops with "Failed to delete the held sale" when that delete fails,
+  instead of logging it and failing the commit with an unrelated message (receiving already did).
+- Left as they were (pre-existing, noted in the PR): two people who resume the same hold and hold
+  it again save over each other; a hold retried after a lost response is saved twice, as the
+  hold endpoints don't return the reference.
+
 ## Deploy notes
 None: no migration or setting. Existing holds keep their references.
 
