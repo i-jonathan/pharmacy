@@ -148,6 +148,11 @@ func (c *userController) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Redirect to login
+	// The app's own sign-out (csrfFetch asks for JSON) learns the outcome from this response, not
+	// from the sign-in page a redirect would load; anything else is sent to sign in.
+	if strings.Contains(r.Header.Get("Accept"), "application/json") {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	http.Redirect(w, r, "/user/login", http.StatusSeeOther)
 }

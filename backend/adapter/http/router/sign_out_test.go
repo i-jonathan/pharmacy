@@ -86,9 +86,8 @@ func TestTheAppSignsOutWithItsToken(t *testing.T) {
 	post.AddCookie(sessionFiveCookie(t))
 	rec = httptest.NewRecorder()
 	stack.ServeHTTP(rec, post)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/user/login" {
-		t.Fatalf("sign-out should redirect to sign in, got %d %q %s", rec.Code,
-			rec.Header().Get("Location"), rec.Body.String())
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("the app's sign-out should get 204, got %d %s", rec.Code, rec.Body.String())
 	}
 	if len(sessions.ended) != 1 || sessions.ended[0] != 5 {
 		t.Fatalf("want session 5 ended, got %v", sessions.ended)

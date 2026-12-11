@@ -41,6 +41,17 @@ None needed.
 ## Testing
 Router tests above; curl against a local server.
 
+## Changes while building
+- The app's sign-out (it asks for JSON) gets 204 instead of a redirect, so the menu learns whether
+  sign-out itself worked, not whether the sign-in page loaded afterwards. Other callers still get
+  the redirect to sign in.
+- Before the till holds or empties an open sale for sign-out, the menu checks the server answers;
+  if not, it says so and leaves the sale alone. The saved till is cleared only after sign-out.
+- The menu's error clears when the menu closes.
+- README and the deployment doc's known gaps no longer describe sign-out as a GET link. The
+  known-gaps sentence about a cookie copy working until 03:00 was also out of date (T-023 ends the
+  session on the server) and is gone.
+
 ## Deploy notes
 None beyond a normal deploy.
 

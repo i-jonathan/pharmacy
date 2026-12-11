@@ -71,7 +71,7 @@
 </template>
 
 <script setup>
-import { ref, inject } from "vue";
+import { ref, inject, watch } from "vue";
 import { useRoute } from "vue-router";
 import { Menu, User as UserIcon, ChevronDown, LogOut, ChevronRight } from "lucide-vue-next";
 import { UserKey } from "../composables/usePermissions.js";
@@ -85,8 +85,27 @@ const user = inject(UserKey, { id: 0, username: "User", role: "" });
 const open = ref(false);
 const signingOut = ref(false);
 const logoutError = ref("");
+watch(open, (isOpen) => {
+  if (!isOpen) logoutError.value = "";
+});
 
-function logout() {
+const signOutFailed = "Couldn't sign out. Check the connection and try again.";
+
+async function logout() {
+  if (signingOut.value) return;
+  logoutError.value = "";
+  // Make sure the server answers before the till holds or empties an open sale for sign-out.
+  try {
+    const resp = await fetch("/csrf-token", {
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!resp.ok) throw new Error(`csrf-token: ${resp.status}`);
+  } catch {
+    logoutError.value = signOutFailed;
+    return;
+  }
   let intercepted = false;
   const request = new CustomEvent("pharmacy:logout-request", {
     detail: {
@@ -106,12 +125,12 @@ async function completeLogout() {
   logoutError.value = "";
   try {
     const resp = await csrfFetch("/user/logout", { method: "POST" });
-    if (!resp.ok) throw new Error(`sign-out failed: ${resp.status}`);
+    if (!resp.ok) throw new Error(`sign-out: ${resp.status}`);
     discardPersistedPosState();
     window.location.assign("/user/login");
   } catch {
     open.value = true;
-    logoutError.value = "Couldn't sign out. Check the connection and try again.";
+    logoutError.value = signOutFailed;
     signingOut.value = false;
   }
 }
