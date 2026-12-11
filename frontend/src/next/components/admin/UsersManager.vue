@@ -32,7 +32,13 @@
                 </thead>
                 <tbody class="divide-y divide-neutral-100 dark:divide-neutral-700">
                     <tr v-for="user in users" :key="user.id" class="hover:bg-neutral-50 dark:hover:bg-neutral-700/40">
-                        <td class="px-6 py-4 font-medium text-neutral-900 dark:text-neutral-100">{{ user.username }}</td>
+                        <td class="px-6 py-4 font-medium text-neutral-900 dark:text-neutral-100">
+                            {{ user.username }}
+                            <span
+                                v-if="user.locked_until"
+                                class="mt-1 block text-xs font-normal text-red-700 dark:text-red-300"
+                            >Sign-in locked until {{ formatTime(user.locked_until) }}</span>
+                        </td>
                         <td class="px-6 py-4">
                             <select
                                 :value="user.role_id"
@@ -55,6 +61,11 @@
                                     @click="signOutEverywhere(user)"
                                     class="text-sm text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"
                                 >Sign out everywhere</button>
+                                <button
+                                    v-if="user.locked_until"
+                                    @click="unlock(user)"
+                                    class="text-sm text-red-700 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200 transition-colors"
+                                >Unlock</button>
                             </div>
                         </td>
                     </tr>
@@ -333,6 +344,23 @@ export default {
                     if (!res.ok) throw new Error((await readError(res, "Couldn't sign them out.")).message);
                 },
             });
+        },
+        // Too many wrong passwords lock a user's sign-in for 15 minutes (T-150); this ends it now.
+        async unlock(user) {
+            await confirm({
+                title: `Unlock ${user.username}?`,
+                message: "They can try to sign in again straight away, and their wrong passwords are forgotten.",
+                confirmLabel: "Unlock",
+                busyLabel: "Unlocking...",
+                run: async () => {
+                    const res = await csrfFetch(`/admin/api/users/${user.id}/unlock`, { method: "POST" });
+                    if (!res.ok) throw new Error((await readError(res, "Couldn't unlock them.")).message);
+                    await this.fetchData();
+                },
+            });
+        },
+        formatTime(d) {
+            return new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
         },
         formatDate(d) {
             if (!d) return "—";
