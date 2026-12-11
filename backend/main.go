@@ -19,6 +19,7 @@ import (
 	"pharmacy/httperror"
 	"pharmacy/internal/backup"
 	"pharmacy/internal/constant"
+	"pharmacy/internal/types"
 	"pharmacy/repository"
 	"pharmacy/service"
 	"strings"
@@ -233,16 +234,7 @@ func run(settingsFiles []string) int {
 		http.Redirect(w, r, "/app/", http.StatusSeeOther)
 	})
 
-	middlewareStack := middleware.CreateStack(
-		// First, so nothing after it can read an unbounded body. The import routes take a
-		// spreadsheet of up to 5 MB and cap it themselves.
-		middleware.LimitBody(middleware.MaxRequestBody,
-			"/inventory/import", "/inventory/import/preview"),
-		middleware.CSRFMiddleware,
-		middleware.Logging,
-		// After Logging, so the occasional read of the settings shows in a request's time.
-		middleware.StoreSettings(storeSettings.Get),
-	)
+	middlewareStack := requestStack(storeSettings.Get)
 
 	// /ws skips the stack (Logging's writer cannot hijack the upgrade) but still needs a session.
 	wsRouter := router.InitWebSocketRouter(wsHub, accessService)
@@ -293,6 +285,19 @@ func run(settingsFiles []string) int {
 	}
 	log.Println("Stopped.")
 	return code
+}
+
+// requestStack is the middleware every request goes through, outermost first.
+func requestStack(settings func(context.Context) types.StoreSettings) middleware.Middleware {
+	return middleware.CreateStack(
+		// First, so nothing after it can read an unbounded body (T-152). The routes in
+		// router.OwnBodyLimitPaths cap their own, larger bodies.
+		middleware.LimitBody(middleware.MaxRequestBody, router.OwnBodyLimitPaths...),
+		middleware.CSRFMiddleware,
+		middleware.Logging,
+		// After Logging, so the occasional read of the settings shows in a request's time.
+		middleware.StoreSettings(settings),
+	)
 }
 
 func parseTemplates() {
