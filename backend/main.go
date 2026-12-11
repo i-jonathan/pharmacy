@@ -234,6 +234,10 @@ func run(settingsFiles []string) int {
 	})
 
 	middlewareStack := middleware.CreateStack(
+		// First, so nothing after it can read an unbounded body. The import routes take a
+		// spreadsheet of up to 5 MB and cap it themselves.
+		middleware.LimitBody(middleware.MaxRequestBody,
+			"/inventory/import", "/inventory/import/preview"),
 		middleware.CSRFMiddleware,
 		middleware.Logging,
 		// After Logging, so the occasional read of the settings shows in a request's time.
