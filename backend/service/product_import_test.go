@@ -82,9 +82,10 @@ func TestParseImportRefusals(t *testing.T) {
 
 func TestParseImportXLSXReadsRawValues(t *testing.T) {
 	f := excelize.NewFile()
+	expiry := time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC)
 	rows := [][]any{
 		{"Name", "Category", "Cost price", "Selling price", "Opening quantity", "Expiry date"},
-		{"Paracetamol", "Analgesics", 1250.5, 2000, 10, time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC)},
+		{"Paracetamol", "Analgesics", 1250.5, 2000, 10, expiry},
 	}
 	for i, row := range rows {
 		cell, _ := excelize.CoordinatesToCellName(1, i+1)

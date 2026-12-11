@@ -37,7 +37,9 @@ func parseImportFile(data []byte) (importSheet, error) {
 		return importSheet{}, badRequest("The file is empty.")
 	}
 	if len(data) > MaxProductImportBytes {
-		return importSheet{}, badRequest("The file is larger than 5 MB. Split it into smaller files.")
+		return importSheet{}, badRequest(
+			"The file is larger than 5 MB. Split it into smaller files.",
+		)
 	}
 	var records [][]string
 	var lines []int // each record's line in the file; nil when it is its index plus one
