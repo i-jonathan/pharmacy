@@ -36,7 +36,8 @@ func newHoldReference(holdType constant.HoldTransactionType, now time.Time) stri
 // saveHold saves a held sale or receiving list. Holding again with the reference of a hold of the
 // same type replaces that hold's contents. Anything else (no reference, one that was finished or
 // deleted meanwhile, or another type's) becomes a new hold under a reference the server makes, so
-// one hold never replaces another.
+// a new hold never replaces another, and a sale and a receiving list never replace each other.
+// Two people who resume the same hold and hold it again still save over each other, as before.
 func saveHold(
 	ctx context.Context, repo repository.PharmacyRepository,
 	holdType constant.HoldTransactionType, reference string, payload json.RawMessage,
@@ -64,6 +65,7 @@ func saveHold(
 			return nil
 		}
 	}
-	return httperror.ServerError(failure, fmt.Errorf("no free hold reference after %d tries",
-		holdReferenceTries))
+	err := fmt.Errorf("no free hold reference after %d tries", holdReferenceTries)
+	log.Println(err)
+	return httperror.ServerError(failure, err)
 }

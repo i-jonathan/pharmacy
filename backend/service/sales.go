@@ -202,7 +202,9 @@ func (s *saleService) CreateSale(ctx context.Context, saleParams types.Sale) (st
 			ctx, tx, constant.HoldSaleType, saleParams.HeldSaleReference,
 		)
 		if err != nil {
+			// A failed statement aborts the transaction, so carrying on would only fail the commit.
 			log.Println(err)
+			return "", httperror.ServerError("Failed to delete the held sale", err)
 		}
 	}
 	err = s.repo.CommitTx(tx)
