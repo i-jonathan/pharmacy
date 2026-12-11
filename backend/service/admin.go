@@ -200,8 +200,9 @@ func (s *adminService) GetUsers(ctx context.Context) ([]types.UserListItem, erro
 }
 
 // UnlockUser ends the user's sign-in lock and forgets their wrong passwords, so they can try
-// again at once. A user who isn't locked is a 409 that points at address pauses, the other
-// thing that refuses a sign-in as too many attempts.
+// again at once. A user who isn't locked still has their wrong passwords forgotten, and gets a
+// 409 that points at address pauses, the other thing that refuses a sign-in as too many
+// attempts.
 func (s *adminService) UnlockUser(ctx context.Context, userID, actorID int) error {
 	username, err := s.repo.FetchUsernameByID(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -210,21 +211,30 @@ func (s *adminService) UnlockUser(ctx context.Context, userID, actorID int) erro
 	if err != nil {
 		return httperror.ServerError("failed to unlock the user", err)
 	}
-	return runInTx(ctx, s.repo, "failed to unlock the user", func(tx *sqlx.Tx) error {
-		wasLocked, err := s.repo.ClearUsernameLoginLimitTx(
+	wasLocked := false
+	err = runInTx(ctx, s.repo, "failed to unlock the user", func(tx *sqlx.Tx) error {
+		var err error
+		wasLocked, err = s.repo.ClearUsernameLoginLimitTx(
 			ctx, tx, usernameLockKey(username), LoginUsername(username),
 		)
 		if err != nil {
 			return httperror.ServerError("failed to unlock the user", err)
 		}
 		if !wasLocked {
-			return httperror.Conflict("They aren't locked. If sign-in still says too many "+
-				"attempts, sign-ins from their address are paused: lift the pause on this page.",
-				nil)
+			return nil
 		}
 		return appendAudit(ctx, s.repo, tx, actorID, constant.AuditEntityUser, userID,
 			constant.AuditActionUnlocked, "", struct{}{})
 	})
+	if err != nil {
+		return err
+	}
+	if !wasLocked {
+		// Their wrong passwords are forgotten all the same.
+		return httperror.Conflict("They aren't locked. If sign-in still says too many "+
+			"attempts, sign-ins from their address are paused: lift the pause on this page.", nil)
+	}
+	return nil
 }
 
 func (s *adminService) UpdateUserRole(ctx context.Context, userID, roleID int) error {

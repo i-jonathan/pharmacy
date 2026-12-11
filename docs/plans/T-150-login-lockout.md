@@ -61,12 +61,18 @@ Unit and integration tests; sign-in tried with curl against a local server.
   lasts its full 15 minutes; the failures that led to it are cleared when it is set.
 - The wrong password that reaches a limit already gets the 429, not a last 401.
 - With `TRUST_PROXY_HEADERS` off, the address is the connection's whatever headers it carries; only
-  a same-machine proxy (loopback connection with `X-Forwarded-For` or `X-Real-IP`) counts as no
-  known address. With it on, the last `X-Forwarded-For` entry is used (`config.ClientAddr`).
+  a same-machine or private-network proxy (loopback or private connection with `X-Forwarded-For`
+  or `X-Real-IP`) counts as no known address. With it on, the last `X-Forwarded-For` entry is used (`config.ClientAddr`).
   (Review: skipping the limit for any request with those headers let a client turn it off.)
-- Each attempt is recorded before its password is checked, under advisory locks on its keys, so
-  parallel guesses stop at the limit (review). The wrong password that reaches a limit is audited
-  and answered 429.
+- Attempts on the same username or address take turns in the server (a keyed mutex), so parallel
+  guesses stop at the limit (review). A first try recorded each attempt before checking the
+  password under database advisory locks; the second review found that let a right password be
+  the one that paused an address, left a failure behind on a 500, and could deadlock on hash
+  collisions, so only wrong passwords are recorded now. The wrong password that reaches a limit is
+  audited and answered 429.
+- With `TRUST_PROXY_HEADERS` off, a proxy on a private address (Docker's bridge) is treated like a
+  same-machine proxy, so tills behind it don't share one address count (second review).
+- Unlock on a user who isn't locked still forgets their wrong passwords before answering 409.
 - Address pauses are listed on the Users page with **Lift pause** (`GET`/`DELETE
   /admin/api/sign-in-pauses`), and Unlock on a user who isn't locked is a 409 that points there
   (review: a shared address could pause everyone with no way to see or end it).

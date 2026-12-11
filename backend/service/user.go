@@ -23,19 +23,21 @@ func NewUserService(repo repository.PharmacyRepository) *userService {
 
 // AuthenticateUser checks a sign-in. clientAddr is the address the sign-in limits count, or ""
 // when it isn't known. A locked username or address gets *LockedOutError before the password is
-// looked at; so does the wrong password that reaches a limit.
+// looked at; so does the wrong password that reaches a limit. Only a wrong password counts: a
+// right one, or a check that fails on the server's side, leaves the counts as they were.
 func (s *userService) AuthenticateUser(
 	ctx context.Context, user *model.User, clientAddr string,
 ) error {
-	now := s.now()
 	name := LoginUsername(user.UserName)
-	attempt, err := s.startAttempt(ctx, name, clientAddr, now)
+	defer takeSignInTurn(name, clientAddr)()
+	now := s.now()
+	until, err := s.lockedUntil(ctx, name, clientAddr, now)
 	if err != nil {
-		log.Printf("sign-in: checking limits: %v", err)
+		log.Printf("sign-in: reading locks: %v", err)
 		return httperror.ServerError("failed to sign in", err)
 	}
-	if !attempt.lockedUntil.IsZero() {
-		return &LockedOutError{Until: attempt.lockedUntil, Now: now}
+	if !until.IsZero() {
+		return &LockedOutError{Until: until, Now: now}
 	}
 
 	storedUser, err := s.repo.FetchUserWithPassword(ctx, user.UserName)
@@ -53,13 +55,13 @@ func (s *userService) AuthenticateUser(
 		if err != nil {
 			log.Printf("sign-in: checking the password of %q: %v", name, err)
 		}
-		if attempt.lockedUser {
-			if auditErr := s.auditUserLock(ctx, name, attempt.newLockUntil); auditErr != nil {
-				log.Printf("sign-in: auditing the lock of %q: %v", name, auditErr)
-			}
+		locked, recErr := s.recordFailure(ctx, name, clientAddr, now)
+		if recErr != nil {
+			log.Printf("sign-in: recording a failure: %v", recErr)
+			return httperror.ServerError("failed to sign in", recErr)
 		}
-		if !attempt.newLockUntil.IsZero() {
-			return &LockedOutError{Until: attempt.newLockUntil, Now: now}
+		if !locked.IsZero() {
+			return &LockedOutError{Until: locked, Now: now}
 		}
 		return httperror.Unauthorized("invalid username or password", err)
 	}

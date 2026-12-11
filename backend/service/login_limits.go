@@ -8,6 +8,7 @@ import (
 	"pharmacy/internal/constant"
 	"pharmacy/internal/types"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -73,100 +74,139 @@ func addrLockKey(addr string) string { return "addr:" + addr }
 const unknownUserHash = "$argon2id$v=19$m=65536,t=3,p=2$n3tDtG9sfT4HLSvZKOluuQ$" +
 	"ReRcik8I4TeFvIH9TJPA/2XjJ+V0nqRorwZQKpJl0BM"
 
-// loginAttempt is what startAttempt decided for one sign-in.
-type loginAttempt struct {
-	// lockedUntil is set when a lock already running refuses the attempt.
-	lockedUntil time.Time
-	// newLockUntil is set when this attempt reached a limit and locked; lockedUser says the
-	// username was locked (to be audited if the password turns out wrong).
-	newLockUntil time.Time
-	lockedUser   bool
+// keyedMutex hands out one mutex per key, dropped again once nobody holds or waits for it.
+type keyedMutex struct {
+	mu    sync.Mutex
+	locks map[string]*keyedEntry
 }
 
-// startAttempt counts a sign-in attempt before its password is checked, so parallel guesses
-// can't all get through before any is counted: it waits for other attempts on the same username
-// and address, refuses if either is locked, and otherwise records the attempt as a failure
-// (removed again if the password is right) and locks whatever reaches its limit.
-func (s *userService) startAttempt(
+type keyedEntry struct {
+	sync.Mutex
+	users int
+}
+
+func (k *keyedMutex) lock(key string) func() {
+	k.mu.Lock()
+	if k.locks == nil {
+		k.locks = map[string]*keyedEntry{}
+	}
+	e := k.locks[key]
+	if e == nil {
+		e = &keyedEntry{}
+		k.locks[key] = e
+	}
+	e.users++
+	k.mu.Unlock()
+
+	e.Lock()
+	return func() {
+		e.Unlock()
+		k.mu.Lock()
+		if e.users--; e.users == 0 {
+			delete(k.locks, key)
+		}
+		k.mu.Unlock()
+	}
+}
+
+// signInTurns makes sign-ins for the same username, and from the same address, take turns: the
+// lock check, the password check and the count happen as one step, so parallel guesses can't all
+// pass the check before any is counted. In-process, as one server process is assumed
+// (docs/deployment.md). A request takes its username's turn before its address's, so two
+// requests never wait on each other in a circle.
+var signInTurns struct{ users, addrs keyedMutex }
+
+func takeSignInTurn(name, addr string) func() {
+	releaseUser := signInTurns.users.lock(name)
+	if addr == "" {
+		return releaseUser
+	}
+	releaseAddr := signInTurns.addrs.lock(addr)
+	return func() {
+		releaseAddr()
+		releaseUser()
+	}
+}
+
+// lockedUntil is when a lock on the username or the address ends, or zero when neither is locked.
+func (s *userService) lockedUntil(
 	ctx context.Context, name, addr string, now time.Time,
-) (loginAttempt, error) {
-	var a loginAttempt
+) (time.Time, error) {
 	keys := []string{usernameLockKey(name)}
 	if addr != "" {
 		keys = append(keys, addrLockKey(addr))
 	}
-	err := runInTx(ctx, s.repo, "failed to check the sign-in", func(tx *sqlx.Tx) error {
-		if err := s.repo.HoldLoginKeysTx(ctx, tx, keys); err != nil {
-			return err
-		}
-		until, err := s.repo.FetchLoginLockedUntilTx(ctx, tx, keys, now)
-		if err != nil {
-			return err
-		}
-		if !until.IsZero() {
-			a.lockedUntil = until
-			return nil
-		}
+	return s.repo.FetchLoginLockedUntil(ctx, keys, now)
+}
+
+// recordFailure counts a wrong password and locks the username or address that reached its
+// limit, returning the lock's end (zero when nothing was locked). A username lock is audited
+// with it.
+func (s *userService) recordFailure(
+	ctx context.Context, name, addr string, now time.Time,
+) (time.Time, error) {
+	var newLock time.Time
+	err := runInTx(ctx, s.repo, "failed to record the sign-in", func(tx *sqlx.Tx) error {
 		userFails, addrFails, err := s.repo.RecordLoginFailureTx(
 			ctx, tx, name, addr, now, now.Add(-s.limits.Window), now.Add(-loginFailureKeep),
 		)
 		if err != nil {
 			return err
 		}
-		lockUntil := now.Add(s.limits.LockFor)
+		until := now.Add(s.limits.LockFor)
 		if userFails >= s.limits.UserFailures {
-			err := s.repo.LockLoginTx(ctx, tx, usernameLockKey(name), name, "", lockUntil)
-			if err != nil {
-				return err
-			}
-			a.newLockUntil, a.lockedUser = lockUntil, true
-		}
-		if addr != "" && addrFails >= s.limits.AddrFailures {
 			if err := s.repo.LockLoginTx(
 				ctx,
 				tx,
-				addrLockKey(addr),
+				usernameLockKey(name),
+				name,
 				"",
-				addr,
-				lockUntil,
+				until,
 			); err != nil {
 				return err
 			}
-			a.newLockUntil = lockUntil
-			log.Printf("sign-in: address %s paused until %s after %d attempts", addr,
-				lockUntil.Format(time.RFC3339), addrFails)
+			if err := s.auditUserLockTx(ctx, tx, name, until); err != nil {
+				return err
+			}
+			newLock = until
+			log.Printf("sign-in: %q locked until %s", name, until.Format(time.RFC3339))
+		}
+		if addr != "" && addrFails >= s.limits.AddrFailures {
+			if err := s.repo.LockLoginTx(ctx, tx, addrLockKey(addr), "", addr, until); err != nil {
+				return err
+			}
+			newLock = until
+			log.Printf("sign-in: address %s paused until %s after %d wrong passwords", addr,
+				until.Format(time.RFC3339), addrFails)
 		}
 		return nil
 	})
-	return a, err
+	return newLock, err
 }
 
-// auditUserLock records, against every user the username stands for in any case, that wrong
+// auditUserLockTx records, against every user the username stands for in any case, that wrong
 // passwords locked it. An unknown username has nobody to audit.
-func (s *userService) auditUserLock(ctx context.Context, name string, until time.Time) error {
-	log.Printf("sign-in: %q locked until %s", name, until.Format(time.RFC3339))
-	return runInTx(ctx, s.repo, "failed to record the lock", func(tx *sqlx.Tx) error {
-		userIDs, err := s.repo.FetchUserIDsByLoginNameTx(ctx, tx, name)
+func (s *userService) auditUserLockTx(
+	ctx context.Context, tx *sqlx.Tx, name string, until time.Time,
+) error {
+	userIDs, err := s.repo.FetchUserIDsByLoginNameTx(ctx, tx, name)
+	if err != nil {
+		return err
+	}
+	for _, userID := range userIDs {
+		err = s.repo.InsertAuditLogTx(ctx, tx, types.AuditEntry{
+			NoActor: true, EntityType: constant.AuditEntityUser, EntityID: userID,
+			Action:  constant.AuditActionLockedOut,
+			Details: fmt.Appendf(nil, `{"locked_until":%q}`, until.UTC().Format(time.RFC3339)),
+		})
 		if err != nil {
 			return err
 		}
-		for _, userID := range userIDs {
-			err = s.repo.InsertAuditLogTx(ctx, tx, types.AuditEntry{
-				NoActor: true, EntityType: constant.AuditEntityUser, EntityID: userID,
-				Action: constant.AuditActionLockedOut,
-				Details: fmt.Appendf(nil, `{"locked_until":%q}`,
-					until.UTC().Format(time.RFC3339)),
-			})
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
-// clearFailures forgets a username's wrong passwords, and this attempt, after it signs in; a
-// lock this attempt set on the username goes too.
+// clearFailures forgets a username's wrong passwords after it signs in.
 func (s *userService) clearFailures(ctx context.Context, name string) {
 	err := runInTx(ctx, s.repo, "failed to clear sign-in failures", func(tx *sqlx.Tx) error {
 		_, err := s.repo.ClearUsernameLoginLimitTx(ctx, tx, usernameLockKey(name), name)

@@ -11,9 +11,11 @@ import (
 // With TRUST_PROXY_HEADERS on, the app sits behind a proxy it trusts: the address is the last
 // X-Forwarded-For entry, the one that proxy added (earlier entries are whatever the client sent).
 // With it off, the address is the connection's, whatever headers the client sends; the one
-// exception is a proxy on the same machine (the connection is from loopback and carries
-// X-Forwarded-For or X-Real-IP), where every till would share the proxy's address, so the address
-// limit is skipped and only the per-username limit applies.
+// exception is a proxy on the same machine or private network (the connection is from a loopback
+// or private address and carries X-Forwarded-For or X-Real-IP, as through Docker's bridge), where
+// every till would share the proxy's address and 30 wrong passwords would pause them all. There
+// the address limit is skipped and only the per-username limit applies. A device on the shop's
+// own network can skip it the same way by sending the header; it still meets the username limit.
 func ClientAddr(r *http.Request) string {
 	conn := connectionAddr(r)
 	if Conf.TrustProxyHeaders {
@@ -27,7 +29,7 @@ func ClientAddr(r *http.Request) string {
 		return ipString(conn)
 	}
 	proxied := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != ""
-	if conn != nil && conn.IsLoopback() && proxied {
+	if conn != nil && (conn.IsLoopback() || conn.IsPrivate()) && proxied {
 		return ""
 	}
 	return ipString(conn)

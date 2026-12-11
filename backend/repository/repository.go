@@ -30,10 +30,7 @@ type UserRepository interface {
 
 // LoginLimitRepository keeps sign-in failures and locks (T-150).
 type LoginLimitRepository interface {
-	HoldLoginKeysTx(ctx context.Context, tx *sqlx.Tx, keys []string) error
-	FetchLoginLockedUntilTx(
-		ctx context.Context, tx *sqlx.Tx, keys []string, now time.Time,
-	) (time.Time, error)
+	FetchLoginLockedUntil(ctx context.Context, keys []string, now time.Time) (time.Time, error)
 	ClearAddrLoginLocks(ctx context.Context) (int, error)
 	RecordLoginFailureTx(
 		ctx context.Context, tx *sqlx.Tx, username, addr string, at, since, prune time.Time,

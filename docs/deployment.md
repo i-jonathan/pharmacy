@@ -168,18 +168,21 @@ Wrong passwords are counted in the database (T-150), so a restart doesn't reset 
 - **30 wrong passwords from one client address in 15 minutes** pause that address for 15
   minutes, for every username. Pauses are logged, not audited; the Users page shows them, with
   **Lift pause**.
-- Each attempt is counted before its password is checked, and attempts on the same username or
-  address wait for each other, so a burst of parallel guesses gets no more than the limit.
+- Attempts on the same username or address take turns inside the server, so a burst of parallel
+  guesses gets no more than the limit. Only a wrong password counts; the right one never adds to
+  the count. (This is one more reason to run one server process.)
 - A locked sign-in gets `429` with code `locked_out`, `retry_after_seconds` and a `Retry-After`
   header; the sign-in page says "Too many attempts. Try again in N minutes."
 
 **Which address is counted.** Without a proxy (the shop's own network) it is the connection's
 address, whatever headers the client sends. Behind a proxy every request arrives from the proxy:
 
-- `TRUST_PROXY_HEADERS=false` (the default): a proxy on the same machine (the connection comes
-  from `127.0.0.1` or `::1` and carries `X-Forwarded-For` or `X-Real-IP`) has no known client
-  address, and only the per-username limit applies. A proxy anywhere else, including Docker's
-  network, makes every till share the proxy's address and one count of 30.
+- `TRUST_PROXY_HEADERS=false` (the default): a proxy on the same machine or a private network
+  (the connection comes from a loopback or private address, such as `127.0.0.1` or Docker's
+  `172.17.0.1`, and carries `X-Forwarded-For` or `X-Real-IP`) has no known client address, and
+  only the per-username limit applies. A device on the shop's network can do the same by sending
+  those headers; it still meets the username limit. A proxy on a public address makes every till
+  share the proxy's address and one count of 30.
 - `TRUST_PROXY_HEADERS=true`: the address is the last `X-Forwarded-For` entry, the one your proxy
   added. Turn it on behind a proxy that isn't on the same machine (or the app in Docker), and only
   when the app port is reachable through the proxy alone
@@ -187,8 +190,9 @@ address, whatever headers the client sends. Behind a proxy every request arrives
   address.
 
 If every till reaches the app from one address (one office router, or a proxy without the
-setting), 30 mistyped passwords across the staff pause everyone; an admin who can still sign in
-lifts it on the Users page, or it ends by itself after 15 minutes.
+setting), 30 mistyped passwords across the staff pause everyone, admins included. An admin who is
+already signed in, or signs in from another network, can lift it on the Users page; otherwise it
+ends by itself after 15 minutes.
 
 ## Backups
 
