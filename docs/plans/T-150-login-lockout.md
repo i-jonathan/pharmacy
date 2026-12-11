@@ -54,11 +54,25 @@ pauses, and a flood of failures from one address pauses that address. Each locko
 ## Testing
 Unit and integration tests; sign-in tried with curl against a local server.
 
+## Changes while building
+- Decisions taken as recommended (approved 2026-12-11, "Do 1 and 3"): 5 per username and 30 per
+  address in 15 minutes, 15-minute lock; `TRUST_PROXY_HEADERS` off by default.
+- Locks live in their own table (`login_lock`, keyed `user:<name>` or `addr:<address>`), so a lock
+  lasts its full 15 minutes; the failures that led to it are cleared when it is set.
+- The wrong password that reaches a limit already gets the 429, not a last 401.
+- With `TRUST_PROXY_HEADERS` off, a request carrying `X-Forwarded-For` or `X-Real-IP` counts as
+  having no known address (only the username limit applies); with it on, the last
+  `X-Forwarded-For` entry is used (`config.ClientAddr`).
+- A lock is audited against every user whose name matches in any case. Address pauses are logged,
+  not audited, as they belong to no user.
+- A database error during sign-in is now 500 "Unable to sign in right now" instead of the
+  wrong-password message, and doesn't count as a failure.
+
 ## Deploy notes
 Migration; new optional setting `TRUST_PROXY_HEADERS`.
 
 ## Commits
-Same style as T-031.
+Same style as T-031 (logical groups, committed freely).
 
 ## Follow-up cards
 None.

@@ -114,8 +114,9 @@ What each line is for:
   for 60 s by default, and the server sends no keep-alive pings. A quiet count would then reconnect
   every minute. Nothing is lost (the page re-reads the count after each reconnect), but it's needless
   churn. Make it longer than a quiet spell is likely to last.
-- **`X-Forwarded-For` (Advised).** The app doesn't read it today. It is there for nginx-style logs and
-  for future rate limiting (T-150).
+- **`X-Forwarded-For` (Advised).** With `TRUST_PROXY_HEADERS=true` the sign-in limits read the
+  client's address from it (see [Sign-in limits](#sign-in-limits)); keep the
+  `$proxy_add_x_forwarded_for` form, which puts the address nginx saw last.
 
 Other proxies (Caddy, Traefik, a cloud load balancer) need the same things: keep the browser's
 `Host`, send `X-Forwarded-Proto`, allow WebSocket upgrades on `/ws`, and don't cut idle sockets after
@@ -154,6 +155,33 @@ a minute.
 - **Run one server process.** The in-memory copy is cleared at once by an admin's change only in
   the process that made it. With more than one process behind the proxy, the others keep the old
   permissions, and still accept a signed-out cookie, for up to a minute.
+
+## Sign-in limits
+
+Wrong passwords are counted in the database (T-150), so a restart doesn't reset them:
+
+- **5 wrong passwords for one username in 15 minutes** lock that username for 15 minutes, even
+  against the right password. The username is counted as typed, trimmed and in any case, so
+  unknown usernames lock too and the answers don't show which names exist. The lock is in the
+  user's audit history (`locked_out`, no actor). An admin can end it early with **Unlock** on the
+  Users page (audited `unlocked`); signing in clears the count.
+- **30 wrong passwords from one client address in 15 minutes** pause that address for 15
+  minutes, for every username. Pauses are logged, not audited.
+- A locked sign-in gets `429` with code `locked_out`, `retry_after_seconds` and a `Retry-After`
+  header; the sign-in page says "Too many attempts. Try again in N minutes."
+
+**Which address is counted.** Without a proxy (the shop's own network) it is the connection's
+address. Behind a proxy every request arrives from the proxy, so a shared count would let one
+till lock out the others:
+
+- `TRUST_PROXY_HEADERS=false` (the default): a request that carries `X-Forwarded-For` or
+  `X-Real-IP` has no known address, and only the per-username limit applies to it. A client
+  that talks to the app directly can send those headers to skip the address limit, but not the
+  username limit.
+- `TRUST_PROXY_HEADERS=true`: the address is the last `X-Forwarded-For` entry, the one your proxy
+  added. Turn it on only when the app port is reachable through the proxy alone
+  ([Keep the app port private](#keep-the-app-port-private)); otherwise a client can name any
+  address.
 
 ## Backups
 
@@ -195,7 +223,7 @@ a minute.
 ## Known gaps
 
 - Sign-out removes the cookie from the browser, but a copy of it keeps working until 03:00
-  (T-023). Sign-out is a plain link, so another site can sign a user out (T-153). Sign-in has no rate limit yet (T-150).
+  (T-023). Sign-out is a plain link, so another site can sign a user out (T-153).
 
 ## Sources
 

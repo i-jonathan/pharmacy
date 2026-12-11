@@ -382,6 +382,7 @@ All routes except `/user/*` and static assets require an authenticated session.
 | GET/POST | `/admin/api/users`                            | List / add users             |
 | POST   | `/admin/api/users/{id}/role`                    | Change a user's role         |
 | POST   | `/admin/api/users/{id}/reset-password`          | Reset a user's password      |
+| POST   | `/admin/api/users/{id}/unlock`                  | End a sign-in lock early     |
 | GET/POST | `/admin/api/categories`                       | List / create categories     |
 | PUT/DELETE | `/admin/api/categories/{id}`                | Update / delete a category   |
 
