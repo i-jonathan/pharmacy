@@ -42,6 +42,13 @@ type UserListItem struct {
 	LockedUntil *time.Time `json:"locked_until,omitempty" db:"-"`
 }
 
+// SignInPause is a client address whose sign-ins are paused after too many wrong passwords
+// (T-150).
+type SignInPause struct {
+	Address     string    `json:"address"`
+	PausedUntil time.Time `json:"paused_until"`
+}
+
 type CategoryListItem struct {
 	ID        int       `json:"id"`
 	Name      string    `json:"name"`

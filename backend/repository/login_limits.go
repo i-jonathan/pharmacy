@@ -11,6 +11,10 @@ import (
 
 // Sign-in limits (T-150): see service/login_limits.go.
 
+const advisoryLockQuery = `SELECT pg_advisory_xact_lock(hashtext($1))`
+
+const clearAddrLocksQuery = `DELETE FROM login_lock WHERE key LIKE 'addr:%'`
+
 const fetchLoginLockedUntilQuery = `
 	SELECT MAX(locked_until) FROM login_lock WHERE key = ANY($1) AND locked_until > $2
 `
@@ -46,13 +50,35 @@ const userIDsByLoginNameQuery = `SELECT id FROM users WHERE lower(username) = $1
 
 const listUserLocksQuery = `SELECT key, locked_until FROM login_lock WHERE locked_until > $1`
 
-// FetchLoginLockedUntil returns the latest end of a lock on any of keys that is still running at
-// now, or the zero time when none is.
-func (r *repo) FetchLoginLockedUntil(
-	ctx context.Context, keys []string, now time.Time,
+// HoldLoginKeysTx makes concurrent sign-ins for the same keys wait for each other until tx
+// ends, so a burst of guesses can't all pass the lock check before any is counted. Give the keys
+// in the same order every time (username, then address).
+func (r *repo) HoldLoginKeysTx(ctx context.Context, tx *sqlx.Tx, keys []string) error {
+	for _, key := range keys {
+		if _, err := tx.ExecContext(ctx, advisoryLockQuery, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ClearAddrLoginLocks ends every pause on a client address and returns how many there were.
+func (r *repo) ClearAddrLoginLocks(ctx context.Context) (int, error) {
+	res, err := r.Data.ExecContext(ctx, clearAddrLocksQuery)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// FetchLoginLockedUntilTx returns the latest end of a lock on any of keys that is still running
+// at now, or the zero time when none is.
+func (r *repo) FetchLoginLockedUntilTx(
+	ctx context.Context, tx *sqlx.Tx, keys []string, now time.Time,
 ) (time.Time, error) {
 	var until sql.NullTime
-	err := r.Data.GetContext(ctx, &until, fetchLoginLockedUntilQuery, pq.Array(keys), now)
+	err := tx.GetContext(ctx, &until, fetchLoginLockedUntilQuery, pq.Array(keys), now)
 	if err != nil || !until.Valid {
 		return time.Time{}, err
 	}

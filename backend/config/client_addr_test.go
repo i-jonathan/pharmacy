@@ -12,13 +12,20 @@ func TestClientAddr(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		trust   bool
+		remote  string
 		forward []string
 		realIP  string
 		want    string
 	}{
 		{name: "direct", want: "192.0.2.7"},
-		{name: "through a proxy it doesn't trust", forward: []string{"203.0.113.9"}, want: ""},
-		{name: "X-Real-IP only, not trusted", realIP: "203.0.113.9", want: ""},
+		{name: "headers it doesn't trust are ignored", forward: []string{"203.0.113.9"},
+			want: "192.0.2.7"},
+		{name: "X-Real-IP, not trusted", realIP: "203.0.113.9", want: "192.0.2.7"},
+		{name: "proxy on this machine, not trusted", remote: "127.0.0.1:40000",
+			forward: []string{"203.0.113.9"}, want: ""},
+		{name: "proxy on this machine over IPv6", remote: "[::1]:40000",
+			realIP: "203.0.113.9", want: ""},
+		{name: "loopback without proxy headers", remote: "127.0.0.1:40000", want: "127.0.0.1"},
 		{name: "trusted proxy", trust: true, forward: []string{"203.0.113.9"},
 			want: "203.0.113.9"},
 		{name: "trusted proxy, client sent its own entry first", trust: true,
@@ -33,6 +40,9 @@ func TestClientAddr(t *testing.T) {
 			Conf = &Config{TrustProxyHeaders: tc.trust}
 			r := httptest.NewRequest("POST", "/user/login", nil)
 			r.RemoteAddr = "192.0.2.7:51234"
+			if tc.remote != "" {
+				r.RemoteAddr = tc.remote
+			}
 			for _, v := range tc.forward {
 				r.Header.Add("X-Forwarded-For", v)
 			}

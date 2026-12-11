@@ -166,22 +166,29 @@ Wrong passwords are counted in the database (T-150), so a restart doesn't reset 
   user's audit history (`locked_out`, no actor). An admin can end it early with **Unlock** on the
   Users page (audited `unlocked`); signing in clears the count.
 - **30 wrong passwords from one client address in 15 minutes** pause that address for 15
-  minutes, for every username. Pauses are logged, not audited.
+  minutes, for every username. Pauses are logged, not audited; the Users page shows them, with
+  **Lift pause**.
+- Each attempt is counted before its password is checked, and attempts on the same username or
+  address wait for each other, so a burst of parallel guesses gets no more than the limit.
 - A locked sign-in gets `429` with code `locked_out`, `retry_after_seconds` and a `Retry-After`
   header; the sign-in page says "Too many attempts. Try again in N minutes."
 
 **Which address is counted.** Without a proxy (the shop's own network) it is the connection's
-address. Behind a proxy every request arrives from the proxy, so a shared count would let one
-till lock out the others:
+address, whatever headers the client sends. Behind a proxy every request arrives from the proxy:
 
-- `TRUST_PROXY_HEADERS=false` (the default): a request that carries `X-Forwarded-For` or
-  `X-Real-IP` has no known address, and only the per-username limit applies to it. A client
-  that talks to the app directly can send those headers to skip the address limit, but not the
-  username limit.
+- `TRUST_PROXY_HEADERS=false` (the default): a proxy on the same machine (the connection comes
+  from `127.0.0.1` or `::1` and carries `X-Forwarded-For` or `X-Real-IP`) has no known client
+  address, and only the per-username limit applies. A proxy anywhere else, including Docker's
+  network, makes every till share the proxy's address and one count of 30.
 - `TRUST_PROXY_HEADERS=true`: the address is the last `X-Forwarded-For` entry, the one your proxy
-  added. Turn it on only when the app port is reachable through the proxy alone
+  added. Turn it on behind a proxy that isn't on the same machine (or the app in Docker), and only
+  when the app port is reachable through the proxy alone
   ([Keep the app port private](#keep-the-app-port-private)); otherwise a client can name any
   address.
+
+If every till reaches the app from one address (one office router, or a proxy without the
+setting), 30 mistyped passwords across the staff pause everyone; an admin who can still sign in
+lifts it on the Users page, or it ends by itself after 15 minutes.
 
 ## Backups
 

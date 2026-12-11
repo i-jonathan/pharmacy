@@ -12,6 +12,7 @@ import (
 	"pharmacy/internal/types"
 	"pharmacy/model"
 	"pharmacy/repository"
+	"slices"
 	"strings"
 	"time"
 
@@ -199,7 +200,8 @@ func (s *adminService) GetUsers(ctx context.Context) ([]types.UserListItem, erro
 }
 
 // UnlockUser ends the user's sign-in lock and forgets their wrong passwords, so they can try
-// again at once. Unlocking a user who isn't locked changes nothing and records nothing.
+// again at once. A user who isn't locked is a 409 that points at address pauses, the other
+// thing that refuses a sign-in as too many attempts.
 func (s *adminService) UnlockUser(ctx context.Context, userID, actorID int) error {
 	username, err := s.repo.FetchUsernameByID(ctx, userID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -216,7 +218,9 @@ func (s *adminService) UnlockUser(ctx context.Context, userID, actorID int) erro
 			return httperror.ServerError("failed to unlock the user", err)
 		}
 		if !wasLocked {
-			return nil
+			return httperror.Conflict("They aren't locked. If sign-in still says too many "+
+				"attempts, sign-ins from their address are paused: lift the pause on this page.",
+				nil)
 		}
 		return appendAudit(ctx, s.repo, tx, actorID, constant.AuditEntityUser, userID,
 			constant.AuditActionUnlocked, "", struct{}{})
@@ -294,6 +298,36 @@ func (s *adminService) SignOutUser(ctx context.Context, userID, actorID int) err
 		return err
 	}
 	s.forget(userID)
+	return nil
+}
+
+// GetSignInPauses lists the client addresses whose sign-ins are paused (T-150), soonest end
+// first.
+func (s *adminService) GetSignInPauses(ctx context.Context) ([]types.SignInPause, error) {
+	locks, err := s.repo.FetchLoginLocks(ctx, time.Now())
+	if err != nil {
+		return nil, httperror.ServerError("failed to read sign-in pauses", err)
+	}
+	pauses := []types.SignInPause{}
+	for key, until := range locks {
+		if addr, ok := strings.CutPrefix(key, "addr:"); ok {
+			pauses = append(pauses, types.SignInPause{Address: addr, PausedUntil: until})
+		}
+	}
+	slices.SortFunc(pauses, func(a, b types.SignInPause) int {
+		return a.PausedUntil.Compare(b.PausedUntil)
+	})
+	return pauses, nil
+}
+
+// ClearSignInPauses lifts every address pause, logged under the admin (an address belongs to no
+// user, so there is nothing to audit it against).
+func (s *adminService) ClearSignInPauses(ctx context.Context, actorID int) error {
+	n, err := s.repo.ClearAddrLoginLocks(ctx)
+	if err != nil {
+		return httperror.ServerError("failed to lift sign-in pauses", err)
+	}
+	log.Printf("sign-in: user %d lifted %d address pauses", actorID, n)
 	return nil
 }
 

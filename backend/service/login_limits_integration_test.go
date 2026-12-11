@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,6 +157,19 @@ func TestWrongPasswordsPauseTheAddress(t *testing.T) {
 	if err := signIn(svc, "ada", "calm river 47", "198.51.100.5"); err != nil {
 		t.Fatalf("another address should still sign in: %v", err)
 	}
+
+	// An admin sees the pause and can lift it.
+	admin := service.NewAdminService(repository.NewStore(db), nil)
+	pauses, err := admin.GetSignInPauses(context.Background())
+	if err != nil || len(pauses) != 1 || pauses[0].Address != "198.51.100.4" {
+		t.Fatalf("want the one paused address listed, got %+v (%v)", pauses, err)
+	}
+	if err := admin.ClearSignInPauses(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := signIn(svc, "ada", "calm river 47", "198.51.100.4"); err != nil {
+		t.Fatalf("a lifted pause should let the address sign in: %v", err)
+	}
 	for i := 1; i <= 4; i++ {
 		wantUnauthorized(t, signIn(svc, "user"+string(rune('a'+i)), "x", ""), "no address")
 	}
@@ -173,8 +187,10 @@ func TestAdminUnlocksAUser(t *testing.T) {
 	owner := addLoginUser(t, db, "owner", "owner pass 1")
 	ctx := context.Background()
 
-	if err := admin.UnlockUser(ctx, ada, owner); err != nil {
-		t.Fatal(err)
+	var conflict *httperror.HTTPError
+	if err := admin.UnlockUser(ctx, ada, owner); !errors.As(err, &conflict) ||
+		conflict.Code != http.StatusConflict {
+		t.Fatalf("unlocking a user who isn't locked should be 409, got %v", err)
 	}
 	var none int
 	if err := db.Get(
@@ -223,4 +239,42 @@ func lockedUntil(users []types.UserListItem, name string) *time.Time {
 		}
 	}
 	return nil
+}
+
+// A burst of parallel guesses gets no more than the limit's worth of password checks: each
+// attempt is counted before its password is looked at.
+func TestParallelGuessesStopAtTheLimit(t *testing.T) {
+	db := testdb.New(t, 0)
+	svc := service.NewUserServiceAt(repository.NewStore(db), service.DefaultLoginLimits,
+		time.Now)
+	addLoginUser(t, db, "ada", "calm river 47")
+
+	const tries = 20
+	results := make(chan error, tries)
+	var wg sync.WaitGroup
+	for i := 0; i < tries; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results <- signIn(svc, "ada", "wrong", "")
+		}()
+	}
+	wg.Wait()
+	close(results)
+	checked := 0
+	for err := range results {
+		var locked *service.LockedOutError
+		var httpErr *httperror.HTTPError
+		switch {
+		case errors.As(err, &httpErr) && httpErr.Code == http.StatusUnauthorized:
+			checked++
+		case errors.As(err, &locked):
+		default:
+			t.Fatalf("want 401 or locked, got %v", err)
+		}
+	}
+	if checked != service.DefaultLoginLimits.UserFailures-1 {
+		t.Fatalf("want %d plain refusals before the lock, got %d",
+			service.DefaultLoginLimits.UserFailures-1, checked)
+	}
 }

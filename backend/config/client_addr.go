@@ -10,11 +10,12 @@ import (
 //
 // With TRUST_PROXY_HEADERS on, the app sits behind a proxy it trusts: the address is the last
 // X-Forwarded-For entry, the one that proxy added (earlier entries are whatever the client sent).
-// With it off, a request that carries X-Forwarded-For or X-Real-IP came through some proxy, so
-// its connection's address is the proxy's, shared by every till behind it, and the address limit
-// is skipped (the per-username limit still applies); any other request's address is its
-// connection's.
+// With it off, the address is the connection's, whatever headers the client sends; the one
+// exception is a proxy on the same machine (the connection is from loopback and carries
+// X-Forwarded-For or X-Real-IP), where every till would share the proxy's address, so the address
+// limit is skipped and only the per-username limit applies.
 func ClientAddr(r *http.Request) string {
+	conn := connectionAddr(r)
 	if Conf.TrustProxyHeaders {
 		values := r.Header.Values("X-Forwarded-For")
 		if len(values) > 0 {
@@ -23,15 +24,26 @@ func ClientAddr(r *http.Request) string {
 				return ip.String()
 			}
 		}
-	} else if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" {
+		return ipString(conn)
+	}
+	proxied := r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != ""
+	if conn != nil && conn.IsLoopback() && proxied {
 		return ""
 	}
+	return ipString(conn)
+}
+
+func connectionAddr(r *http.Request) net.IP {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.String()
+	return net.ParseIP(host)
+}
+
+func ipString(ip net.IP) string {
+	if ip == nil {
+		return ""
 	}
-	return ""
+	return ip.String()
 }

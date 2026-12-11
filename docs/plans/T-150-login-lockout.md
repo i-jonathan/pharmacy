@@ -60,9 +60,17 @@ Unit and integration tests; sign-in tried with curl against a local server.
 - Locks live in their own table (`login_lock`, keyed `user:<name>` or `addr:<address>`), so a lock
   lasts its full 15 minutes; the failures that led to it are cleared when it is set.
 - The wrong password that reaches a limit already gets the 429, not a last 401.
-- With `TRUST_PROXY_HEADERS` off, a request carrying `X-Forwarded-For` or `X-Real-IP` counts as
-  having no known address (only the username limit applies); with it on, the last
-  `X-Forwarded-For` entry is used (`config.ClientAddr`).
+- With `TRUST_PROXY_HEADERS` off, the address is the connection's whatever headers it carries; only
+  a same-machine proxy (loopback connection with `X-Forwarded-For` or `X-Real-IP`) counts as no
+  known address. With it on, the last `X-Forwarded-For` entry is used (`config.ClientAddr`).
+  (Review: skipping the limit for any request with those headers let a client turn it off.)
+- Each attempt is recorded before its password is checked, under advisory locks on its keys, so
+  parallel guesses stop at the limit (review). The wrong password that reaches a limit is audited
+  and answered 429.
+- Address pauses are listed on the Users page with **Lift pause** (`GET`/`DELETE
+  /admin/api/sign-in-pauses`), and Unlock on a user who isn't locked is a 409 that points there
+  (review: a shared address could pause everyone with no way to see or end it).
+- The unknown-user hash is a fixed Argon2id hash in the code, so it can't fail at run time.
 - A lock is audited against every user whose name matches in any case. Address pauses are logged,
   not audited, as they belong to no user.
 - A database error during sign-in is now 500 "Unable to sign in right now" instead of the

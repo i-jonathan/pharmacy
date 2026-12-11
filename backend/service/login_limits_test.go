@@ -9,7 +9,7 @@ import (
 // An unknown username is checked against a real Argon2id hash, so it costs the same work as a
 // wrong password.
 func TestUnknownUsersAreCheckedAgainstARealHash(t *testing.T) {
-	ok, err := (&model.User{Password: "guess"}).VerifyPassword(unknownUserHash())
+	ok, err := (&model.User{Password: "guess"}).VerifyPassword(unknownUserHash)
 	if err != nil || ok {
 		t.Fatalf("want a valid hash that matches nothing, got %v, %v", ok, err)
 	}

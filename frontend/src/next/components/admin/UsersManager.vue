@@ -9,6 +9,20 @@
             >Add user</button>
         </div>
 
+        <div
+            v-if="!loading && pauses.length"
+            class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+            role="status"
+        >
+            <span>
+                Too many wrong passwords paused sign-in from
+                {{ pauses.length === 1 ? "one address" : `${pauses.length} addresses` }}
+                ({{ pauses.map((p) => p.address).join(", ") }}) until
+                {{ formatTime(pauses[pauses.length - 1].paused_until) }}.
+            </span>
+            <button @click="liftPauses" class="font-medium underline hover:no-underline">Lift pause</button>
+        </div>
+
         <div v-if="loading" class="text-center py-12 text-neutral-500 dark:text-neutral-400">Loading...</div>
 
         <div v-else-if="error" class="text-center py-12 text-red-500 dark:text-red-400">
@@ -218,6 +232,7 @@ export default {
             newUser: { username: "", role_id: "", password: "", confirm: "" },
             saving: false,
             addError: null,
+            pauses: [],
         };
     },
     mounted() {
@@ -235,6 +250,9 @@ export default {
                 if (!userRes.ok || !roleRes.ok) throw new Error("Failed to load data");
                 this.users = await userRes.json();
                 this.roles = await roleRes.json();
+                // Optional: the page still works if the pauses can't be read.
+                const pauseRes = await fetch("/admin/api/sign-in-pauses").catch(() => null);
+                this.pauses = pauseRes?.ok ? await pauseRes.json() : [];
             } catch (e) {
                 this.error = e.message || "Failed to load users";
             } finally {
@@ -355,6 +373,20 @@ export default {
                 run: async () => {
                     const res = await csrfFetch(`/admin/api/users/${user.id}/unlock`, { method: "POST" });
                     if (!res.ok) throw new Error((await readError(res, "Couldn't unlock them.")).message);
+                    await this.fetchData();
+                },
+            });
+        },
+        // Lifts every address pause, e.g. when the shop's tills share one address.
+        async liftPauses() {
+            await confirm({
+                title: "Lift the sign-in pause?",
+                message: "Sign-in works again straight away from the paused addresses. Wrong passwords for each username are still counted.",
+                confirmLabel: "Lift pause",
+                busyLabel: "Lifting...",
+                run: async () => {
+                    const res = await csrfFetch("/admin/api/sign-in-pauses", { method: "DELETE" });
+                    if (!res.ok) throw new Error((await readError(res, "Couldn't lift the pause.")).message);
                     await this.fetchData();
                 },
             });

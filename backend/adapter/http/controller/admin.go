@@ -261,6 +261,38 @@ func (c *adminController) UnlockUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// ListSignInPauses lists the client addresses whose sign-ins are paused (T-150).
+func (c *adminController) ListSignInPauses(w http.ResponseWriter, r *http.Request) {
+	pauses, err := c.adminService.GetSignInPauses(r.Context())
+	if err != nil {
+		var httperr *httperror.HTTPError
+		if !errors.As(err, &httperr) {
+			httperr = httperror.ServerError("failed to read sign-in pauses", err)
+		}
+		httperr.JSONRespond(w)
+		return
+	}
+	helper.JSONResponse(w, http.StatusOK, pauses)
+}
+
+// ClearSignInPauses lifts every address pause (T-150).
+func (c *adminController) ClearSignInPauses(w http.ResponseWriter, r *http.Request) {
+	actorID, ok := r.Context().Value(constant.UserIDKey).(int)
+	if !ok || actorID <= 0 {
+		httperror.Unauthorized("sign in to lift sign-in pauses", nil).JSONRespond(w)
+		return
+	}
+	if err := c.adminService.ClearSignInPauses(r.Context(), actorID); err != nil {
+		var httperr *httperror.HTTPError
+		if !errors.As(err, &httperr) {
+			httperr = httperror.ServerError("failed to lift sign-in pauses", err)
+		}
+		httperr.JSONRespond(w)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // SignOutUser ends every session of a user, on every device.
 func (c *adminController) SignOutUser(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := r.Context().Value(constant.UserIDKey).(int)

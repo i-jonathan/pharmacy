@@ -28,13 +28,14 @@ func (s *userService) AuthenticateUser(
 	ctx context.Context, user *model.User, clientAddr string,
 ) error {
 	now := s.now()
-	until, err := s.lockedUntil(ctx, user.UserName, clientAddr)
+	name := LoginUsername(user.UserName)
+	attempt, err := s.startAttempt(ctx, name, clientAddr, now)
 	if err != nil {
-		log.Printf("sign-in: reading locks: %v", err)
+		log.Printf("sign-in: checking limits: %v", err)
 		return httperror.ServerError("failed to sign in", err)
 	}
-	if !until.IsZero() {
-		return &LockedOutError{Until: until, Now: now}
+	if !attempt.lockedUntil.IsZero() {
+		return &LockedOutError{Until: attempt.lockedUntil, Now: now}
 	}
 
 	storedUser, err := s.repo.FetchUserWithPassword(ctx, user.UserName)
@@ -45,25 +46,24 @@ func (s *userService) AuthenticateUser(
 	}
 	hash := storedUser.Password
 	if !found {
-		hash = unknownUserHash()
+		hash = unknownUserHash
 	}
 	correct, err := user.VerifyPassword(hash)
 	if !found || err != nil || !correct {
 		if err != nil {
-			log.Printf("sign-in: checking the password of %q: %v", LoginUsername(user.UserName),
-				err)
+			log.Printf("sign-in: checking the password of %q: %v", name, err)
 		}
-		locked, recErr := s.recordFailure(ctx, user.UserName, clientAddr)
-		if recErr != nil {
-			log.Printf("sign-in: recording a failure: %v", recErr)
-			return httperror.ServerError("failed to sign in", recErr)
+		if attempt.lockedUser {
+			if auditErr := s.auditUserLock(ctx, name, attempt.newLockUntil); auditErr != nil {
+				log.Printf("sign-in: auditing the lock of %q: %v", name, auditErr)
+			}
 		}
-		if !locked.IsZero() {
-			return &LockedOutError{Until: locked, Now: now}
+		if !attempt.newLockUntil.IsZero() {
+			return &LockedOutError{Until: attempt.newLockUntil, Now: now}
 		}
 		return httperror.Unauthorized("invalid username or password", err)
 	}
-	s.clearFailures(ctx, user.UserName)
+	s.clearFailures(ctx, name)
 
 	user.ID = storedUser.ID
 	user.RoleID = storedUser.RoleID
