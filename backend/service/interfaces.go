@@ -25,7 +25,7 @@ type AccessService interface {
 }
 
 type UserService interface {
-	AuthenticateUser(ctx context.Context, user *model.User) error
+	AuthenticateUser(ctx context.Context, user *model.User, clientAddr string) error
 }
 
 type InventoryService interface {
@@ -148,6 +148,11 @@ type AdminService interface {
 	ResetUserPassword(ctx context.Context, userID int, newPassword string) error
 	// SignOutUser ends every session of the user, audited under actorID.
 	SignOutUser(ctx context.Context, userID, actorID int) error
+	// UnlockUser ends the user's sign-in lock early (T-150), audited under actorID.
+	UnlockUser(ctx context.Context, userID, actorID int) error
+	// GetSignInPauses lists paused client addresses; ClearSignInPauses lifts them all (T-150).
+	GetSignInPauses(ctx context.Context) ([]types.SignInPause, error)
+	ClearSignInPauses(ctx context.Context, actorID int) error
 	CreateUser(ctx context.Context, req types.CreateUserRequest, actorID int) (int, error)
 	GetCategories(ctx context.Context) ([]types.CategoryListItem, error)
 	CreateCategory(ctx context.Context, name string) error

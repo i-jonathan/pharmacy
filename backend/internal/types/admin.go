@@ -38,6 +38,15 @@ type UserListItem struct {
 	RoleID    int       `json:"role_id"    db:"role_id"`
 	RoleName  string    `json:"role_name"  db:"role_name"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	// LockedUntil is set while too many wrong passwords lock the user's sign-in (T-150).
+	LockedUntil *time.Time `json:"locked_until,omitempty" db:"-"`
+}
+
+// SignInPause is a client address whose sign-ins are paused after too many wrong passwords
+// (T-150).
+type SignInPause struct {
+	Address     string    `json:"address"`
+	PausedUntil time.Time `json:"paused_until"`
 }
 
 type CategoryListItem struct {

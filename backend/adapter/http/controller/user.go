@@ -8,10 +8,12 @@ import (
 	"log"
 	"net/http"
 	"pharmacy/config"
+	"pharmacy/httperror"
 	"pharmacy/internal/constant"
 	"pharmacy/internal/types"
 	"pharmacy/model"
 	"pharmacy/service"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,9 +75,25 @@ func (c *userController) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// actually authenticate user
-	err = c.service.AuthenticateUser(r.Context(), &u)
-	if err != nil {
+	err = c.service.AuthenticateUser(r.Context(), &u, config.ClientAddr(r))
+	var locked *service.LockedOutError
+	var httpErr *httperror.HTTPError
+	switch {
+	case errors.As(err, &locked):
+		w.Header().Set("Retry-After", strconv.Itoa(locked.RetryAfterSeconds()))
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": locked.Message(), "code": "locked_out",
+			"retry_after_seconds": locked.RetryAfterSeconds(),
+		})
+		return
+	case errors.As(err, &httpErr) && httpErr.Code >= http.StatusInternalServerError:
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "Unable to sign in right now. Try again in a moment.",
+		})
+		return
+	case err != nil:
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid username or password."})
 		return
@@ -155,6 +173,11 @@ func (c *userController) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Redirect to login
+	// The app's own sign-out (csrfFetch asks for JSON) learns the outcome from this response, not
+	// from the sign-in page a redirect would load; anything else is sent to sign in.
+	if strings.Contains(r.Header.Get("Accept"), "application/json") {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	http.Redirect(w, r, "/user/login", http.StatusSeeOther)
 }

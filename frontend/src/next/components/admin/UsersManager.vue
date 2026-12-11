@@ -9,6 +9,20 @@
             >Add user</button>
         </div>
 
+        <div
+            v-if="!loading && pauses.length"
+            class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+            role="status"
+        >
+            <span>
+                Too many wrong passwords paused sign-in from
+                {{ pauses.length === 1 ? "one address" : `${pauses.length} addresses` }}
+                ({{ pauses.map((p) => p.address).join(", ") }}) until
+                {{ formatTime(pauses[pauses.length - 1].paused_until) }}.
+            </span>
+            <button @click="liftPauses" class="font-medium underline hover:no-underline">Lift pause</button>
+        </div>
+
         <div v-if="loading" class="text-center py-12 text-neutral-500 dark:text-neutral-400">Loading...</div>
 
         <div v-else-if="error" class="text-center py-12 text-red-500 dark:text-red-400">
@@ -32,7 +46,13 @@
                 </thead>
                 <tbody class="divide-y divide-neutral-100 dark:divide-neutral-700">
                     <tr v-for="user in users" :key="user.id" class="hover:bg-neutral-50 dark:hover:bg-neutral-700/40">
-                        <td class="px-6 py-4 font-medium text-neutral-900 dark:text-neutral-100">{{ user.username }}</td>
+                        <td class="px-6 py-4 font-medium text-neutral-900 dark:text-neutral-100">
+                            {{ user.username }}
+                            <span
+                                v-if="user.locked_until"
+                                class="mt-1 block text-xs font-normal text-red-700 dark:text-red-300"
+                            >Sign-in locked until {{ formatTime(user.locked_until) }}</span>
+                        </td>
                         <td class="px-6 py-4">
                             <select
                                 :value="user.role_id"
@@ -55,6 +75,11 @@
                                     @click="signOutEverywhere(user)"
                                     class="text-sm text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"
                                 >Sign out everywhere</button>
+                                <button
+                                    v-if="user.locked_until"
+                                    @click="unlock(user)"
+                                    class="text-sm text-red-700 dark:text-red-300 hover:text-red-900 dark:hover:text-red-200 transition-colors"
+                                >Unlock</button>
                             </div>
                         </td>
                     </tr>
@@ -207,6 +232,7 @@ export default {
             newUser: { username: "", role_id: "", password: "", confirm: "" },
             saving: false,
             addError: null,
+            pauses: [],
         };
     },
     mounted() {
@@ -224,6 +250,9 @@ export default {
                 if (!userRes.ok || !roleRes.ok) throw new Error("Failed to load data");
                 this.users = await userRes.json();
                 this.roles = await roleRes.json();
+                // Optional: the page still works if the pauses can't be read.
+                const pauseRes = await fetch("/admin/api/sign-in-pauses").catch(() => null);
+                this.pauses = pauseRes?.ok ? await pauseRes.json() : [];
             } catch (e) {
                 this.error = e.message || "Failed to load users";
             } finally {
@@ -333,6 +362,37 @@ export default {
                     if (!res.ok) throw new Error((await readError(res, "Couldn't sign them out.")).message);
                 },
             });
+        },
+        // Too many wrong passwords lock a user's sign-in for 15 minutes (T-150); this ends it now.
+        async unlock(user) {
+            await confirm({
+                title: `Unlock ${user.username}?`,
+                message: "They can try to sign in again straight away, and their wrong passwords are forgotten.",
+                confirmLabel: "Unlock",
+                busyLabel: "Unlocking...",
+                run: async () => {
+                    const res = await csrfFetch(`/admin/api/users/${user.id}/unlock`, { method: "POST" });
+                    if (!res.ok) throw new Error((await readError(res, "Couldn't unlock them.")).message);
+                    await this.fetchData();
+                },
+            });
+        },
+        // Lifts every address pause, e.g. when the shop's tills share one address.
+        async liftPauses() {
+            await confirm({
+                title: "Lift the sign-in pause?",
+                message: "Sign-in works again straight away from the paused addresses. Wrong passwords for each username are still counted.",
+                confirmLabel: "Lift pause",
+                busyLabel: "Lifting...",
+                run: async () => {
+                    const res = await csrfFetch("/admin/api/sign-in-pauses", { method: "DELETE" });
+                    if (!res.ok) throw new Error((await readError(res, "Couldn't lift the pause.")).message);
+                    await this.fetchData();
+                },
+            });
+        },
+        formatTime(d) {
+            return new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
         },
         formatDate(d) {
             if (!d) return "—";
