@@ -16,7 +16,7 @@
 <body class="bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 min-h-screen">
     <div id="next-app"></div>
 
-    <script>
+    <script nonce="{{ .Nonce }}">
         window.__PERMISSIONS__ = {{ toJSON .Permissions }};
         window.__USER__ = {{ toJSON .User }};
         window.__STORE__ = {{ toJSON .Store }};
