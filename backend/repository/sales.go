@@ -155,12 +155,35 @@ func (r *repo) BulkFetchSalePayments(
 	return payments, nil
 }
 
-func (r *repo) SaveHeldTransaction(ctx context.Context, transaction model.HeldTransaction) error {
-	_, err := r.Data.ExecContext(
-		ctx, upsertHeldTransactionQuery, transaction.Type,
+// InsertHeldTransaction saves a new hold, or nothing (false) when its reference is taken.
+func (r *repo) InsertHeldTransaction(
+	ctx context.Context, transaction model.HeldTransaction,
+) (bool, error) {
+	res, err := r.Data.ExecContext(
+		ctx, insertHeldTransactionQuery, transaction.Type,
 		transaction.Reference, transaction.Payload,
 	)
-	return err
+	return rowsChanged(res, err)
+}
+
+// UpdateHeldTransaction replaces the payload of the hold with this type and reference, and says
+// whether there was one.
+func (r *repo) UpdateHeldTransaction(
+	ctx context.Context, transaction model.HeldTransaction,
+) (bool, error) {
+	res, err := r.Data.ExecContext(
+		ctx, updateHeldTransactionQuery, transaction.Type,
+		transaction.Reference, transaction.Payload,
+	)
+	return rowsChanged(res, err)
+}
+
+func rowsChanged(res sql.Result, err error) (bool, error) {
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 func (r *repo) FetchHeldTransactionsByType(
@@ -176,15 +199,23 @@ func (r *repo) FetchHeldTransactionsByType(
 	return heldTransactions, nil
 }
 
-func (r *repo) DeleteHeldTransactionByReference(ctx context.Context, reference string) error {
-	_, err := r.Data.ExecContext(ctx, deleteHeldTransactionByReferenceQuery, reference)
+func (r *repo) DeleteHeldTransaction(
+	ctx context.Context, transactionType constant.HoldTransactionType, reference string,
+) error {
+	_, err := r.Data.ExecContext(
+		ctx,
+		deleteHeldTransactionQuery,
+		string(transactionType),
+		reference,
+	)
 	return err
 }
 
-func (r *repo) DeleteHeldTransactionByReferenceTx(
-	ctx context.Context, tx *sqlx.Tx, reference string,
+func (r *repo) DeleteHeldTransactionTx(
+	ctx context.Context, tx *sqlx.Tx, transactionType constant.HoldTransactionType,
+	reference string,
 ) error {
-	_, err := tx.ExecContext(ctx, deleteHeldTransactionByReferenceQuery, reference)
+	_, err := tx.ExecContext(ctx, deleteHeldTransactionQuery, string(transactionType), reference)
 	return err
 }
 

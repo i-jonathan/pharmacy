@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math/rand"
 	"pharmacy/httperror"
 	"pharmacy/internal/constant"
 	"pharmacy/internal/types"
@@ -199,7 +198,9 @@ func (s *saleService) CreateSale(ctx context.Context, saleParams types.Sale) (st
 	// Delete held sale tx
 	log.Printf("Sale reference: %s\n", saleParams.HeldSaleReference)
 	if saleParams.HeldSaleReference != "" {
-		err = s.repo.DeleteHeldTransactionByReferenceTx(ctx, tx, saleParams.HeldSaleReference)
+		err = s.repo.DeleteHeldTransactionTx(
+			ctx, tx, constant.HoldSaleType, saleParams.HeldSaleReference,
+		)
 		if err != nil {
 			log.Println(err)
 		}
@@ -790,27 +791,8 @@ func (s *saleService) HoldSale(
 		return httperror.BadRequest("cannot hold an empty sale", fmt.Errorf("cart is empty"))
 	}
 
-	reference := holdSaleRequest.Reference
-	if reference == "" {
-		reference = fmt.Sprintf("%s-%s-%04d",
-			string(constant.HoldSaleType),
-			time.Now().Format("20060102"),
-			rand.Intn(10000),
-		)
-	}
-
-	holdTransaction := model.HeldTransaction{
-		Type:      string(constant.HoldSaleType),
-		Reference: reference,
-		Payload:   holdSaleRequest.Payload,
-	}
-
-	err := s.repo.SaveHeldTransaction(ctx, holdTransaction)
-	if err != nil {
-		log.Println(err)
-		return httperror.ServerError("failed to hold sale", err)
-	}
-	return nil
+	return saveHold(ctx, s.repo, constant.HoldSaleType, holdSaleRequest.Reference,
+		holdSaleRequest.Payload, "failed to hold sale")
 }
 
 func (s *saleService) FetchHeldSaleTransactions(
@@ -836,7 +818,7 @@ func (s *saleService) FetchHeldSaleTransactions(
 }
 
 func (s *saleService) DeleteHeldTransaction(ctx context.Context, reference string) error {
-	err := s.repo.DeleteHeldTransactionByReference(ctx, reference)
+	err := s.repo.DeleteHeldTransaction(ctx, constant.HoldSaleType, reference)
 	if err != nil {
 		log.Println(err)
 		return httperror.ServerError("failed to delete held transaction", err)

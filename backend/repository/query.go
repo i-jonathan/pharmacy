@@ -270,26 +270,28 @@ const fetchInventoryViewQuery = `
 	ORDER BY iv.name ASC;
 `
 const fetchPriceByIDQuery = `SELECT * from product_price where id = $1`
-const insertIntoHeldTransactionQuery = `
-	INSERT INTO held_transaction (type, reference, payload)
-	VALUES ($1, $2, $3);
-`
-const upsertHeldTransactionQuery = `
+
+// A new hold never replaces another: a reference already taken inserts nothing (T-137).
+const insertHeldTransactionQuery = `
 	INSERT INTO held_transaction (type, reference, payload)
 	VALUES ($1, $2, $3)
-	ON CONFLICT (reference)
-	DO UPDATE SET
-		payload = EXCLUDED.payload,
-		updated_at = NOW();
+	ON CONFLICT (reference) DO NOTHING;
+`
+
+// Holding again changes only a hold of the same type.
+const updateHeldTransactionQuery = `
+	UPDATE held_transaction
+	SET payload = $3, updated_at = NOW()
+	WHERE type = $1 AND reference = $2;
 `
 const fetchHeldTransactionByTypeQuery = `
 	SELECT * from held_transaction
 	WHERE type = $1
 	ORDER BY updated_at DESC
 `
-const deleteHeldTransactionByReferenceQuery = `
+const deleteHeldTransactionQuery = `
 	DELETE from held_transaction
-	WHERE reference = $1;
+	WHERE type = $1 AND reference = $2;
 `
 const createReturnQuery = `
 	INSERT INTO returns (sale_id, cashier_id, total_refunded, notes)

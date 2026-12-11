@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"math/rand"
 	"pharmacy/httperror"
 	"pharmacy/internal/constant"
 	"pharmacy/internal/types"
@@ -347,7 +346,9 @@ func (s *inventoryService) ReceiveProductSupply(
 	}
 
 	if params.HeldReceivingReference != "" {
-		err = s.repo.DeleteHeldTransactionByReferenceTx(ctx, tx, params.HeldReceivingReference)
+		err = s.repo.DeleteHeldTransactionTx(
+			ctx, tx, constant.HoldReceivingItemType, params.HeldReceivingReference,
+		)
 		if err != nil {
 			log.Println(err)
 			return httperror.ServerError("Failed to delete held receiving items", err)
@@ -409,27 +410,8 @@ func priceReceiveItem(n int, item types.ReceiveItem) (pricedReceiveItem, error) 
 func (s *inventoryService) HoldReceivingItems(
 	ctx context.Context, holdRequest types.HoldTransactionRequest,
 ) error {
-	reference := holdRequest.Reference
-	if reference == "" {
-		reference = fmt.Sprintf("%s-%s-%04d",
-			string(constant.HoldReceivingItemType),
-			time.Now().Format("20060102"),
-			rand.Intn(10000),
-		)
-	}
-
-	holdTransaction := model.HeldTransaction{
-		Type:      string(constant.HoldReceivingItemType),
-		Reference: reference,
-		Payload:   holdRequest.Payload,
-	}
-
-	err := s.repo.SaveHeldTransaction(ctx, holdTransaction)
-	if err != nil {
-		log.Println(err)
-		return httperror.ServerError("failed to hold receiving items", err)
-	}
-	return nil
+	return saveHold(ctx, s.repo, constant.HoldReceivingItemType, holdRequest.Reference,
+		holdRequest.Payload, "failed to hold receiving items")
 }
 
 func (s *inventoryService) FetchHeldReceivingItems(
@@ -455,7 +437,7 @@ func (s *inventoryService) FetchHeldReceivingItems(
 }
 
 func (s *inventoryService) DeleteHeldTransaction(ctx context.Context, reference string) error {
-	err := s.repo.DeleteHeldTransactionByReference(ctx, reference)
+	err := s.repo.DeleteHeldTransaction(ctx, constant.HoldReceivingItemType, reference)
 	if err != nil {
 		log.Println(err)
 		return httperror.ServerError("failed to delete held transaction", err)
