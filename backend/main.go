@@ -234,6 +234,8 @@ func run(settingsFiles []string) int {
 	})
 
 	middlewareStack := middleware.CreateStack(
+		// First, so every page, error page and static file carries the headers (T-151).
+		middleware.SecurityHeaders,
 		middleware.CSRFMiddleware,
 		middleware.Logging,
 		// After Logging, so the occasional read of the settings shows in a request's time.
