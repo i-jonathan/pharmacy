@@ -51,6 +51,12 @@ type InventoryService interface {
 	CreateProduct(
 		ctx context.Context, params types.CreateProductRequest,
 	) (types.AddItemResponse, error)
+	// PreviewProductImport and ImportProducts are the bulk product import (T-031). A refused
+	// import answers the sheet's report instead of a result.
+	PreviewProductImport(ctx context.Context, data []byte) (types.ProductImportReport, error)
+	ImportProducts(
+		ctx context.Context, data []byte, fileName, key string, userID int,
+	) (types.ProductImportResult, *types.ProductImportReport, error)
 	UpdateProduct(ctx context.Context, id int, params types.UpdateProductRequest) error
 	FetchCategories(ctx context.Context) ([]types.CategoriesResponse, error)
 	SearchProducts(ctx context.Context, query string) ([]types.ProductResult, error)

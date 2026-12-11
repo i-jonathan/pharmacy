@@ -61,6 +61,12 @@ const routes = [
     meta: { title: "Products", parent: "Inventory" },
   },
   {
+    path: "/products/import",
+    name: "product-import",
+    component: () => import("./views/ProductImport.vue"),
+    meta: { title: "Import products", parent: "Inventory" },
+  },
+  {
     path: "/receive-items",
     name: "receive-items",
     component: () => import("./views/ReceiveItems.vue"),

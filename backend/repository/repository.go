@@ -109,6 +109,14 @@ type InventoryRepository interface {
 	FetchBatchItemsByReceivingBatchID(
 		ctx context.Context, batchID int,
 	) ([]types.ReceivedBatchItem, error)
+	// Product import (T-031).
+	LockProductImportTx(ctx context.Context, tx *sqlx.Tx) error
+	FindProductImportTx(
+		ctx context.Context, tx *sqlx.Tx, key string,
+	) (types.ProductImportRecord, bool, error)
+	FetchProductKeysTx(ctx context.Context, tx *sqlx.Tx) ([]types.ExistingProductKey, error)
+	FetchCategoriesTx(ctx context.Context, tx *sqlx.Tx) ([]model.Category, error)
+	CreateCategoryTx(ctx context.Context, tx *sqlx.Tx, name string) (int, error)
 }
 
 type StockAdjustmentRepository interface {

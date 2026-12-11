@@ -109,6 +109,17 @@ func InitInventoryRouter(svc service.InventoryService, tmpl *template.Template) 
 		),
 	)
 
+	// Bulk product import (T-031): the same key as editing a product.
+	mayEditInventory := middleware.RequirePermissions(
+		constant.RequireAllPermissions, constant.EditInventoryPermissionKey,
+	)
+	inventoryMux.Handle(http.MethodGet+" /import/template.csv",
+		mayEditInventory(http.HandlerFunc(inventoryController.ImportTemplate)))
+	inventoryMux.Handle(http.MethodPost+" /import/preview",
+		mayEditInventory(http.HandlerFunc(inventoryController.PreviewImport)))
+	inventoryMux.Handle(http.MethodPost+" /import",
+		mayEditInventory(http.HandlerFunc(inventoryController.ImportProducts)))
+
 	inventoryMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		httperror.NotFound("Inventory Page Not Found", nil).Render(w, r, tmpl)
 	})
