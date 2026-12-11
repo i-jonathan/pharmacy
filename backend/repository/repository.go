@@ -25,6 +25,20 @@ type UserRepository interface {
 	// EndUserSessionsTx ends every open session of the user but keep (0 for none); false when
 	// there is no such user.
 	EndUserSessionsTx(ctx context.Context, tx *sqlx.Tx, userID int, keep int64) (bool, error)
+	LoginLimitRepository
+}
+
+// LoginLimitRepository keeps sign-in failures and locks (T-150).
+type LoginLimitRepository interface {
+	FetchLoginLockedUntil(ctx context.Context, keys []string, now time.Time) (time.Time, error)
+	RecordLoginFailureTx(
+		ctx context.Context, tx *sqlx.Tx, username, addr string, at, since, prune time.Time,
+	) (int, int, error)
+	LockLoginTx(
+		ctx context.Context, tx *sqlx.Tx, key, username, addr string, until time.Time,
+	) error
+	ClearUsernameLoginLimitTx(ctx context.Context, tx *sqlx.Tx, key, username string) (bool, error)
+	FetchLoginLocks(ctx context.Context, now time.Time) (map[string]time.Time, error)
 }
 
 type InventoryRepository interface {

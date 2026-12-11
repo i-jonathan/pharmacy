@@ -1,0 +1,68 @@
+# T-150 Login rate limiting and lockout
+
+Card: T-150 · Branch: feat/T-150-login-lockout
+
+## Goal
+Guessing passwords stops working: after a few wrong passwords for a user, sign-in for that user
+pauses, and a flood of failures from one address pauses that address. Each lockout is audited.
+
+## What I found
+- Sign-in checks the password with Argon2id and has no limit or delay — `code`
+  (`service/user.go` `AuthenticateUser`)
+- An unknown username answers at once, a known one after hashing, so timing shows which usernames
+  exist — `code`
+- Behind a proxy the app sees only the proxy's address; it doesn't read `X-Forwarded-For` today —
+  `code` (`docs/deployment.md`)
+- Usernames will repeat across pharmacies once hosted (T-029, T-170); there is no pharmacy id yet
+  — `code`, card
+
+## Making it complete
+| Gap | Source | In scope? |
+|---|---|---|
+| Count failures per username (lower-cased) in the database, so a restart doesn't reset them | card | yes |
+| Lock that username after N failures in a window; a clear message with the minutes left | card | yes |
+| Pause an address after M failures in the window (decision 2) | card | yes |
+| Audit each lockout (`user`/`locked_out`) and each admin unlock | card | yes |
+| Admin can unlock a user early from Users | `model` | yes |
+| Same time for unknown and known usernames (hash a dummy) | `code` | yes |
+| Count per (pharmacy, username) once pharmacies exist | card | T-170 adds the column |
+
+## Decisions for you
+1. **Limits.** I recommend 5 wrong passwords for one username in 15 minutes locks it for 15
+   minutes, and 30 from one address in 15 minutes pauses that address for 15 minutes.
+2. **Address behind a proxy.** To tell clients apart behind nginx, the app has to trust the
+   proxy's `X-Forwarded-For`. I recommend a new setting, `TRUST_PROXY_HEADERS` (off by default),
+   that makes it read the address the proxy added; with it off, only the username lock applies
+   behind a proxy, so one shop's tills never lock each other out.
+
+## Design
+- Migration 000056 (or next free): `login_failure(id, username, client_addr, failed_at)` with
+  indexes; rows older than a day are removed on each sign-in.
+- `service/login_limit.go`: check before the password, record after a failure, clear the
+  username's failures on success.
+- 429 `code: "locked_out"` with `retry_after_seconds`; the sign-in page shows "Too many attempts.
+  Try again in N minutes."
+- Users page: an Unlock button for an admin when a user is locked.
+
+## Steps
+1. Migration, repository, service with a fake clock; tests for each limit and the reset.
+2. Dummy hash for unknown users; timing-neutral test (same code path, not a stopwatch).
+3. Controller and sign-in page message; router tests.
+4. Unlock endpoint and button; audit; tests.
+5. Setting and deployment docs.
+
+## Testing
+Unit and integration tests; sign-in tried with curl against a local server.
+
+## Deploy notes
+Migration; new optional setting `TRUST_PROXY_HEADERS`.
+
+## Commits
+Same style as T-031.
+
+## Follow-up cards
+None.
+
+## Sources
+- OWASP Authentication Cheat Sheet (login throttling): https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
+- OWASP Credential Stuffing Prevention: https://cheatsheetseries.owasp.org/cheatsheets/Credential_Stuffing_Prevention_Cheat_Sheet.html
