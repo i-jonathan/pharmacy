@@ -240,12 +240,18 @@ type SaleRepository interface {
 	BulkFetchSalePayments(
 		ctx context.Context, tx *sqlx.Tx, saleIDs []int,
 	) ([]model.SalePayment, error)
-	SaveHeldTransaction(ctx context.Context, transaction model.HeldTransaction) error
+	InsertHeldTransaction(ctx context.Context, transaction model.HeldTransaction) (bool, error)
+	UpdateHeldTransaction(ctx context.Context, transaction model.HeldTransaction) (bool, error)
 	FetchHeldTransactionsByType(
 		ctx context.Context, transactionType constant.HoldTransactionType,
 	) ([]model.HeldTransaction, error)
-	DeleteHeldTransactionByReference(ctx context.Context, reference string) error
-	DeleteHeldTransactionByReferenceTx(ctx context.Context, tx *sqlx.Tx, reference string) error
+	DeleteHeldTransaction(
+		ctx context.Context, transactionType constant.HoldTransactionType, reference string,
+	) error
+	DeleteHeldTransactionTx(
+		ctx context.Context, tx *sqlx.Tx, transactionType constant.HoldTransactionType,
+		reference string,
+	) error
 	FetchSaleByID(ctx context.Context, tx *sqlx.Tx, saleID int) (model.Sale, error)
 	FetchSaleReceiptNumberByID(ctx context.Context, tx *sqlx.Tx, saleID int) (string, error)
 	FetchSaleByKeyTx(ctx context.Context, tx *sqlx.Tx, key string) (types.SavedSale, error)
