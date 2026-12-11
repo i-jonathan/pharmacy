@@ -39,6 +39,7 @@ type LoginLimitRepository interface {
 	) error
 	ClearUsernameLoginLimitTx(ctx context.Context, tx *sqlx.Tx, key, username string) (bool, error)
 	FetchLoginLocks(ctx context.Context, now time.Time) (map[string]time.Time, error)
+	FetchUserIDsByLoginNameTx(ctx context.Context, tx *sqlx.Tx, username string) ([]int, error)
 }
 
 type InventoryRepository interface {

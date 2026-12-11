@@ -13,6 +13,7 @@ import (
 	"pharmacy/model"
 	"pharmacy/repository"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -184,7 +185,42 @@ func (s *adminService) GetUsers(ctx context.Context) ([]types.UserListItem, erro
 		log.Println(err)
 		return nil, httperror.ServerError("failed to fetch users", err)
 	}
+	// A failed read of the locks still lists the users, just without their locks.
+	locks, err := s.repo.FetchLoginLocks(ctx, time.Now())
+	if err != nil {
+		log.Printf("users: reading sign-in locks: %v", err)
+	}
+	for i := range users {
+		if until, ok := locks[usernameLockKey(users[i].Username)]; ok {
+			users[i].LockedUntil = &until
+		}
+	}
 	return users, nil
+}
+
+// UnlockUser ends the user's sign-in lock and forgets their wrong passwords, so they can try
+// again at once. Unlocking a user who isn't locked changes nothing and records nothing.
+func (s *adminService) UnlockUser(ctx context.Context, userID, actorID int) error {
+	username, err := s.repo.FetchUsernameByID(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return httperror.NotFound("user not found", err)
+	}
+	if err != nil {
+		return httperror.ServerError("failed to unlock the user", err)
+	}
+	return runInTx(ctx, s.repo, "failed to unlock the user", func(tx *sqlx.Tx) error {
+		wasLocked, err := s.repo.ClearUsernameLoginLimitTx(
+			ctx, tx, usernameLockKey(username), LoginUsername(username),
+		)
+		if err != nil {
+			return httperror.ServerError("failed to unlock the user", err)
+		}
+		if !wasLocked {
+			return nil
+		}
+		return appendAudit(ctx, s.repo, tx, actorID, constant.AuditEntityUser, userID,
+			constant.AuditActionUnlocked, "", struct{}{})
+	})
 }
 
 func (s *adminService) UpdateUserRole(ctx context.Context, userID, roleID int) error {

@@ -38,6 +38,8 @@ type UserListItem struct {
 	RoleID    int       `json:"role_id"    db:"role_id"`
 	RoleName  string    `json:"role_name"  db:"role_name"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	// LockedUntil is set while too many wrong passwords lock the user's sign-in (T-150).
+	LockedUntil *time.Time `json:"locked_until,omitempty" db:"-"`
 }
 
 type CategoryListItem struct {

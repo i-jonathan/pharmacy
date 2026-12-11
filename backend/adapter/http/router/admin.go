@@ -31,6 +31,7 @@ func InitAdminRouter(
 	mux.HandleFunc("POST /api/users/{id}/role", ctrl.UpdateUserRole)
 	mux.HandleFunc("POST /api/users/{id}/reset-password", ctrl.ResetUserPassword)
 	mux.HandleFunc("POST /api/users/{id}/sign-out", ctrl.SignOutUser)
+	mux.HandleFunc("POST /api/users/{id}/unlock", ctrl.UnlockUser)
 
 	mux.HandleFunc("GET /api/categories", ctrl.ListCategories)
 	mux.HandleFunc("POST /api/categories", ctrl.CreateCategory)

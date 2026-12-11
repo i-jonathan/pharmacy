@@ -42,6 +42,8 @@ const deleteClientAddrFailuresQuery = `DELETE FROM login_failure WHERE client_ad
 
 const deleteLoginLockQuery = `DELETE FROM login_lock WHERE key = $1`
 
+const userIDsByLoginNameQuery = `SELECT id FROM users WHERE lower(username) = $1 ORDER BY id`
+
 const listUserLocksQuery = `SELECT key, locked_until FROM login_lock WHERE locked_until > $1`
 
 // FetchLoginLockedUntil returns the latest end of a lock on any of keys that is still running at
@@ -72,7 +74,13 @@ func (r *repo) RecordLoginFailureTx(
 		return 0, 0, err
 	}
 	var userFails, addrFails int
-	if err := tx.GetContext(ctx, &userFails, countUsernameFailuresQuery, username, since); err != nil {
+	if err := tx.GetContext(
+		ctx,
+		&userFails,
+		countUsernameFailuresQuery,
+		username,
+		since,
+	); err != nil {
 		return 0, 0, err
 	}
 	if addr != "" {
@@ -134,4 +142,14 @@ func (r *repo) FetchLoginLocks(ctx context.Context, now time.Time) (map[string]t
 		locks[row.Key] = row.LockedUntil
 	}
 	return locks, nil
+}
+
+// FetchUserIDsByLoginNameTx returns the users a lower-cased username stands for (more than one
+// only if two usernames differ just by case).
+func (r *repo) FetchUserIDsByLoginNameTx(
+	ctx context.Context, tx *sqlx.Tx, username string,
+) ([]int, error) {
+	var ids []int
+	err := tx.SelectContext(ctx, &ids, userIDsByLoginNameQuery, username)
+	return ids, err
 }
